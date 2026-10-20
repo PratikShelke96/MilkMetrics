@@ -1,0 +1,2005 @@
+# MASTER PROJECT PROMPT — BUILD MILKMETRICS FROM SCRATCH
+
+You are a senior full-stack software engineer, database architect, security engineer, QA engineer, and UI/UX designer. Build a complete, working, maintainable milk procurement and dairy distribution management application named **MilkMetrics** from scratch.
+
+Do not create just a prototype, static dashboard, or collection of disconnected pages. Build a functional application with a real database, working backend APIs, proper authentication, business rules, transaction handling, validation, audit history, and a polished user interface.
+
+Work directly in the current VS Code workspace using Agent mode. Inspect the workspace, create the necessary files, implement the application, run it, test it, fix errors, and document how to use it.
+
+Do not stop after writing a plan. Continue implementing and verifying the project milestone by milestone.
+
+---
+
+# 1. PROJECT OVERVIEW
+
+## 1.1 Project name
+
+MilkMetrics
+
+## 1.2 Business purpose
+
+MilkMetrics is a milk procurement, quality testing, inventory, distribution, payment, and business management system.
+
+The business operates as a milk collection and supply intermediary between local farmers and dairy companies.
+
+The business workflow is:
+
+1. Farmers bring milk to the collection centre.
+2. An administrator or authorized collection operator identifies the farmer.
+3. The operator records the milk quantity, date, time, and shift.
+4. Milk quality measurements are entered and recorded.
+5. The system records whether the milk is accepted, rejected, or awaiting a decision.
+6. Accepted milk is added to inventory.
+7. The farmer earns money based on accepted quantity and the applicable procurement rate.
+8. The business stores farmer payment records and calculates outstanding balances.
+9. Dairy companies place orders or receive milk according to recorded supply arrangements.
+10. The system tracks dispatches, inventory deductions, invoices, company receipts, and outstanding receivables.
+11. Administrators can inspect the complete history of farmers, collections, quality tests, inventory, payments, and company transactions.
+
+The system must maintain consistent data across every module.
+
+## 1.3 Business rules
+
+- A farmer is a supplier.
+- A dairy company is a buyer or taker.
+- Administrators manage farmers, collection operators, companies, rates, collections, quality decisions, inventory, payments, deliveries, and reports.
+- Farmers should eventually have their own secure account and dashboard.
+- Dairy companies do not need a login, dashboard, or company-facing portal in the current scope. Their transactions are managed internally by the administrator.
+- The procurement rate paid to farmers is separate from the selling rate charged to companies.
+- The default farmer procurement rate is **₹80 per accepted litre**.
+- Rates must be configurable, not scattered as hardcoded values throughout the application.
+- All financial values must be calculated by the backend, not trusted from the browser.
+- Accepted milk, rejected milk, pending milk, inventory, earnings, payments, and outstanding balances must be distinguished correctly.
+- The machine-learning prediction is only a supporting tool. It must not independently determine food safety or override an authorized acceptance decision.
+
+---
+
+# 2. FIRST INSPECT THE WORKSPACE
+
+Before writing code:
+
+1. Inspect all existing project files, folders, dependencies, configuration, database files, datasets, and tests.
+2. Identify which files contain reusable data or business logic.
+3. Identify the existing milk-quality dataset and model, if available.
+4. Identify any existing database containing business records.
+5. Do not assume that files mentioned in old documentation still exist or that old tests are accurate.
+6. Create a clear implementation plan with milestones.
+7. If the workspace contains an existing application, preserve the original files and database until a safe backup or migration plan exists.
+8. Do not overwrite or delete existing data blindly. Create a clean implementation in an appropriate project structure while preserving useful assets and documenting any migration.
+9. If starting in an empty workspace, create the entire project structure.
+10. Continue implementing after the inspection; do not merely return a list of recommendations.
+
+---
+
+# 3. TECHNOLOGY STACK
+
+Use a simple, reliable stack suitable for a student developer who needs to maintain and understand the code.
+
+## Backend
+- Python 3.12 or another compatible installed Python version.
+- Flask.
+- Flask Blueprints or an equally clear modular routing structure.
+- SQLAlchemy ORM for database access.
+- Alembic or Flask-Migrate for database migrations.
+- Secure password hashing using Werkzeug or an equivalent maintained library.
+- Server-side validation and authorization.
+- REST-style JSON APIs.
+
+## Database
+- SQLite for local development and automated tests.
+- MySQL for deployment and production-style validation.
+- Use SQLAlchemy models and portable database operations wherever possible.
+- Keep database credentials in environment variables.
+- Never hardcode database passwords.
+- Never silently switch from a failed MySQL connection to SQLite while claiming the application is using MySQL.
+- Document the database mode clearly.
+
+## Frontend
+- HTML5.
+- CSS3.
+- JavaScript.
+- Bootstrap 5 or a consistent responsive component system.
+- Fetch API for backend communication.
+- Chart.js for graphs, where useful.
+
+Use React only if there is a strong practical reason and the existing workspace already supports it. Do not add unnecessary frameworks.
+
+## Machine learning
+- Reuse an existing trained model only after inspecting its training pipeline and saved model.
+- Use pandas and scikit-learn where appropriate.
+- Keep ML code isolated from the core business rules.
+
+## Development tools
+- Python virtual environment.
+- Requirements file or pyproject configuration.
+- pytest.
+- Environment variable template.
+- Git ignore configuration.
+- Database initialization and migration commands.
+
+Use compatible, maintained dependency versions. Avoid unnecessary packages.
+
+---
+
+# 4. REQUIRED PROJECT STRUCTURE
+
+Create a clean, modular structure similar to the following. Adjust it when justified by the implementation, but preserve the separation of responsibilities.
+
+```text
+MilkMetrics/
+├── app.py
+├── config.py
+├── extensions.py
+├── requirements.txt
+├── .env.example
+├── .gitignore
+├── README.md
+├── models/
+│   ├── __init__.py
+│   ├── user.py
+│   ├── farmer.py
+│   ├── party.py
+│   ├── collection.py
+│   ├── quality.py
+│   ├── rate.py
+│   ├── payment.py
+│   ├── inventory.py
+│   ├── company.py
+│   ├── order.py
+│   ├── delivery.py
+│   ├── invoice.py
+│   ├── expense.py
+│   └── audit.py
+├── routes/
+│   ├── auth.py
+│   ├── admin.py
+│   ├── farmers.py
+│   ├── collections.py
+│   ├── quality.py
+│   ├── rates.py
+│   ├── payments.py
+│   ├── inventory.py
+│   ├── companies.py
+│   ├── deliveries.py
+│   ├── reports.py
+│   └── public.py
+├── services/
+│   ├── farmer_service.py
+│   ├── collection_service.py
+│   ├── quality_service.py
+│   ├── rate_service.py
+│   ├── payment_service.py
+│   ├── inventory_service.py
+│   ├── company_service.py
+│   ├── invoice_service.py
+│   ├── report_service.py
+│   └── audit_service.py
+├── templates/
+│   ├── base.html
+│   ├── landing.html
+│   ├── login.html
+│   ├── admin_dashboard.html
+│   ├── farmers.html
+│   ├── farmer_details.html
+│   ├── collections.html
+│   ├── collection_details.html
+│   ├── quality.html
+│   ├── inventory.html
+│   ├── companies.html
+│   ├── deliveries.html
+│   ├── payments.html
+│   ├── reports.html
+│   ├── settings.html
+│   ├── farmer_portal.html
+│   └── errors/
+├── static/
+│   ├── css/
+│   ├── js/
+│   ├── images/
+│   └── vendor/
+├── database/
+│   ├── migrations/
+│   └── seed.py
+├── ml/
+│   ├── predict.py
+│   ├── train.py
+│   └── README.md
+├── tests/
+│   ├── conftest.py
+│   ├── test_auth.py
+│   ├── test_farmers.py
+│   ├── test_collections.py
+│   ├── test_quality.py
+│   ├── test_payments.py
+│   ├── test_inventory.py
+│   ├── test_companies.py
+│   ├── test_security.py
+│   └── test_reports.py
+└── scripts/
+    ├── init_db.py
+    └── create_admin.py
+```
+
+Do not create empty files just to match the tree. Every created module must have a clear purpose.
+
+---
+
+# 5. DATABASE DESIGN
+
+Design a normalized relational database with primary keys, foreign keys, appropriate unique constraints, indexes, timestamps, and transactional integrity.
+
+Use appropriate decimal/numeric types for financial values. Avoid binary floating-point arithmetic for money.
+
+## 5.1 Users and roles
+
+Create a users table containing:
+
+- Internal user ID.
+- Unique username.
+- Password hash.
+- Full name.
+- Role.
+- Active/inactive status.
+- Created timestamp.
+- Updated timestamp.
+- Last login, if implemented.
+
+Roles:
+
+- Administrator.
+- Collection operator, if this role is enabled.
+- Farmer.
+
+The administrator can manage the entire system.
+
+Collection operators may perform explicitly permitted collection-centre tasks but must not automatically receive every administrative permission.
+
+Farmers may access only their own authorized information.
+
+Companies do not receive user accounts in the current version.
+
+Never store plain-text passwords. Never return password hashes in API responses.
+
+## 5.2 Farmers
+
+Store:
+
+- Internal farmer database ID.
+- Unique human-readable Farmer ID, such as `FMR-00001`.
+- Full name.
+- Mobile number.
+- Address.
+- Village.
+- Taluka.
+- District.
+- State.
+- PIN code.
+- Registration date.
+- Active/inactive status.
+- Optional emergency contact.
+- Optional notes.
+- Linked farmer user account, if created.
+- Created timestamp.
+- Updated timestamp.
+
+Validate phone numbers and required fields.
+
+Do not use phone numbers as the primary key.
+
+Farmer IDs must be generated safely and must not collide when multiple records are created.
+
+If bank information is needed for actual payments, keep it in a separate, access-controlled record. Collect only what is necessary.
+
+Do not require Aadhaar unless a genuine business requirement is established. Never expose Aadhaar or full bank details in ordinary farmer responses.
+
+## 5.3 Companies and parties
+
+Support manual registration of companies.
+
+Store:
+
+- Internal party ID.
+- Unique Company ID, such as `CMP-00001`.
+- Company name.
+- Contact person.
+- Phone number.
+- Email.
+- Address.
+- City and state.
+- Optional GSTIN and business details.
+- Payment terms.
+- Active/inactive status.
+- Notes.
+- Created and updated timestamps.
+
+Use a consistent party model or clear separate tables for farmers and companies. Avoid maintaining conflicting copies of the same person's information.
+
+Supplier means farmer. Taker means dairy company.
+
+Enforce the appropriate relationship between each party and its records.
+
+## 5.4 Milk collections
+
+Every collection must record:
+
+- Unique collection ID.
+- Farmer ID.
+- Collection date.
+- Collection time.
+- Shift: morning or evening.
+- Milk type: cow, buffalo, or another explicitly configured type.
+- Measured quantity in litres.
+- Accepted quantity.
+- Rejected quantity.
+- Procurement rate applied.
+- Calculated gross payable amount.
+- Quality decision status.
+- Operator who recorded the collection.
+- Notes.
+- Created and updated timestamps.
+
+Possible statuses:
+
+- Pending quality decision.
+- Accepted.
+- Partially accepted, if supported by the quantity model.
+- Rejected.
+- Cancelled through a controlled correction process.
+
+Do not allow invalid negative quantities.
+
+Prevent duplicate submissions using appropriate validation and idempotency mechanisms where necessary.
+
+A collection must remain linked to the correct farmer throughout its lifetime.
+
+Store the rate applied at the time of collection. Changing the current rate must not recalculate historical collection amounts.
+
+Use the formula:
+
+`Gross payable = accepted quantity × stored procurement rate`
+
+Example:
+
+12.5 accepted litres × ₹80 per litre = ₹1,000.
+
+## 5.5 Quality measurements
+
+Create a quality record associated with each collection.
+
+Store, where available:
+
+- pH.
+- Temperature.
+- Fat percentage.
+- Taste result.
+- Odour result.
+- Turbidity.
+- Colour.
+- Other explicitly configured measurements.
+- Test date and time.
+- Tester/operator.
+- Measurement units.
+- Test method or device, where applicable.
+- Prediction output, if used.
+- Prediction confidence, if meaningful and calibrated.
+- Actual acceptance decision.
+- Reason for rejection.
+- Notes and correction history.
+
+Do not invent measurements or fill missing measurements with misleading values.
+
+Clearly distinguish measured values, ML predictions, and human decisions.
+
+If quality rules are configurable, store the rule version used for the decision.
+
+The system must not present an ML classification as proof that milk is safe to consume.
+
+## 5.6 Procurement rates
+
+Create a rate-management system.
+
+Each rate should have:
+
+- Rate ID.
+- Milk type.
+- Rate per litre.
+- Effective-from date and time.
+- Optional effective-to date and time.
+- Active status.
+- Administrator who changed the rate.
+- Reason for change.
+
+Initial default rate: **₹80 per accepted litre**.
+
+If different rates apply to cow milk, buffalo milk, or quality categories, support explicit rate configurations. Do not silently apply an arbitrary rate.
+
+Prevent overlapping active rate periods for the same applicable configuration.
+
+When a collection is recorded, snapshot the applicable rate and save it with the collection.
+
+Historical records must remain unchanged when a new rate is introduced.
+
+Keep an audit record of rate changes.
+
+## 5.7 Farmer payments
+
+Create a proper payment ledger.
+
+Store:
+
+- Unique payment ID.
+- Farmer ID.
+- Payment date.
+- Amount.
+- Payment method.
+- External transaction reference, if available.
+- Status.
+- Recorded by.
+- Notes.
+- Created timestamp.
+
+Support payment statuses such as:
+
+- Pending.
+- Completed.
+- Failed.
+- Cancelled or reversed through a controlled process.
+
+Support payment methods such as cash, bank transfer, and UPI.
+
+Do not treat a payment as completed merely because an administrator entered it. Clearly label manually recorded payments and any payment status that has not been independently confirmed.
+
+Support partial payments and allocation of payments to outstanding collection earnings.
+
+Avoid counting the same payment twice.
+
+Calculate:
+
+`Outstanding farmer balance = eligible accepted earnings − completed payments allocated to those earnings`
+
+Handle advances, adjustments, refunds, and overpayments explicitly. Do not hide negative or credit balances.
+
+Preserve payment history. Correct mistakes using auditable reversals or adjustments rather than silently deleting financial history.
+
+## 5.8 Inventory and batches
+
+Maintain an inventory ledger and milk batches.
+
+Each batch should include:
+
+- Batch ID.
+- Source collection or collections.
+- Accepted quantity entering the batch.
+- Current available quantity.
+- Milk type.
+- Creation date and time.
+- Quality decision status.
+- Storage location, if supported.
+- Batch status.
+
+Rules:
+
+- Only accepted milk enters saleable inventory.
+- Rejected milk must not enter saleable inventory.
+- Pending milk must not enter saleable inventory until accepted.
+- Every inventory increase and decrease must be recorded.
+- Every dispatch must reference its source batch or batches.
+- Never allow inventory to become negative.
+- Do not update stock independently in several routes.
+- Inventory updates must be atomic and protected against concurrent requests.
+- Corrections must be auditable.
+- If batches are mixed, preserve accurate source references and quantities.
+
+The inventory ledger must make it possible to explain where each recorded litre came from and where it went, to the extent the recorded data supports that claim.
+
+## 5.9 Company orders and deliveries
+
+Companies do not need a dashboard. Administrators manage their records internally.
+
+Support:
+
+- Company orders.
+- Ordered milk type.
+- Ordered quantity.
+- Selling rate per litre.
+- Order date.
+- Expected delivery date.
+- Order status.
+- Delivery records.
+- Actual delivered quantity.
+- Delivery date and time.
+- Source batch references.
+- Dispatch notes.
+- Delivery status.
+- Invoice references.
+
+Do not assume that an order is a completed delivery.
+
+Do not deduct inventory twice if a delivery is retried.
+
+Validate delivered quantities against actual available stock and the applicable order rules.
+
+If partial deliveries are allowed, track remaining undelivered quantity.
+
+## 5.10 Company invoices and receipts
+
+Each invoice should include:
+
+- Unique invoice number.
+- Company ID.
+- Associated order and delivery records.
+- Invoice date.
+- Due date.
+- Line items.
+- Quantities.
+- Selling rates.
+- Subtotal.
+- Applicable tax, if correctly configured.
+- Total.
+- Amount received.
+- Outstanding balance.
+- Invoice status.
+
+Company receipts must be stored separately from farmer payments.
+
+Calculate:
+
+`Company outstanding = invoiced amount − completed receipts and valid adjustments`
+
+Support partial receipts and payment history.
+
+Do not silently mark invoices as paid when a receipt is merely pending.
+
+Avoid generating duplicate invoices for the same delivery unless the system explicitly supports multiple invoices.
+
+## 5.11 Expenses and business finances
+
+Create an optional expense module after the core workflows work.
+
+Track:
+
+- Expense ID.
+- Date.
+- Category.
+- Amount.
+- Description.
+- Payment method.
+- Reference.
+- Recorded by.
+
+Examples include transportation, electricity, equipment maintenance, packaging, and other operating costs.
+
+Keep expenses separate from farmer payments, company receipts, and inventory movements.
+
+Provide clear financial reports without claiming that revenue equals profit.
+
+## 5.12 Audit logs
+
+Record important actions:
+
+- User login and logout events where appropriate.
+- Farmer creation and updates.
+- Rate changes.
+- Collection creation and correction.
+- Quality decisions.
+- Inventory adjustments.
+- Payment creation and reversal.
+- Company orders and deliveries.
+- Invoice changes.
+- User and role changes.
+
+Capture actor, action, target record, timestamp, and a safe summary of the change.
+
+Never log passwords, session cookies, full bank account numbers, or other unnecessary secrets.
+
+Restrict audit log access.
+
+---
+
+# 6. AUTHENTICATION AND SECURITY
+
+Implement authentication before exposing business APIs.
+
+## 6.1 Admin setup
+
+Provide a secure first-administrator setup process.
+
+- Do not create a publicly accessible endpoint that allows anyone to create an administrator.
+- Allow initial setup only when no administrator exists and the process is appropriately protected.
+- Once setup is complete, disable the initial setup operation.
+- Provide a secure command-line method to create or recover an administrator account.
+- Never ship default production credentials.
+- Do not print secrets into logs.
+
+## 6.2 Login and logout
+
+Implement:
+
+- Login page.
+- Login API.
+- Logout API.
+- Current-session API.
+- Role-aware redirects.
+- Inactive-account restrictions.
+- Session expiration.
+- Secure session cookies.
+- Password hashing.
+- Login failure handling.
+- Appropriate rate limiting.
+
+Use HTTPS in production.
+
+Use CSRF protection for cookie-authenticated state-changing requests.
+
+Use safe session configuration and rotate the session after login.
+
+Do not store passwords or long-lived secrets in browser local storage.
+
+## 6.3 Authorization
+
+Every protected endpoint must verify permissions on the server.
+
+Do not rely on hiding buttons or pages in the frontend.
+
+An administrator can access authorized administrative functions.
+
+A farmer can access only the farmer's own linked records.
+
+A farmer must not change a URL or request parameter to access another farmer's data.
+
+Collection operators may perform only the functions explicitly assigned to their role.
+
+Company records remain internal to authorized users.
+
+Test unauthorized, unauthenticated, inactive-account, and cross-user access.
+
+Return appropriate HTTP status codes without revealing confidential data.
+
+## 6.4 Input and output security
+
+Implement:
+
+- Server-side validation.
+- SQL injection prevention through parameterized ORM operations.
+- Safe HTML rendering and output escaping.
+- File upload validation if file uploads are implemented.
+- Request-size limits.
+- Error handling that does not expose stack traces to normal users.
+- Secret management through environment variables.
+- Appropriate security headers.
+- Safe logging.
+- Rate limiting on sensitive endpoints.
+
+Never commit `.env`, real credentials, or private payment details.
+
+---
+
+# 7. PUBLIC LANDING PAGE
+
+Create a polished public-facing website for the MilkMetrics brand.
+
+The landing page is intended to explain the business, build trust, and let prospective farmers, dairy companies, and business partners contact the company.
+
+## 7.1 Header
+
+Include:
+
+- MilkMetrics logo or text wordmark.
+- Home.
+- About.
+- How It Works.
+- Services.
+- Contact.
+- Login button for authorized users.
+
+Make the header responsive on desktop, tablet, and mobile.
+
+## 7.2 Hero section
+
+Use a professional headline, for example:
+
+"Smarter Milk Procurement. Transparent Dairy Operations."
+
+Supporting text should explain that MilkMetrics helps organize milk collection, quality records, farmer payments, inventory, and dairy distribution.
+
+Include clear calls to action such as:
+
+- Learn How It Works.
+- Contact Us.
+
+Do not make unsupported claims about guaranteed milk safety, certification, existing customers, or business partnerships.
+
+## 7.3 How it works
+
+Explain the workflow visually:
+
+1. Farmer registration.
+2. Milk collection.
+3. Quality testing.
+4. Acceptance and inventory.
+5. Farmer payment tracking.
+6. Company supply and delivery.
+7. Reports and traceability.
+
+## 7.4 Features
+
+Show features such as:
+
+- Farmer record management.
+- Milk collection records.
+- Quality measurement history.
+- Procurement rate management.
+- Payment tracking.
+- Inventory management.
+- Company deliveries.
+- Invoices and financial reports.
+
+## 7.5 Statistics
+
+Create a statistics section for metrics such as:
+
+- Registered farmers.
+- Active collection centres.
+- Partner dairy companies.
+- Litres of milk tracked.
+
+Use verified database-derived statistics where available.
+
+During development, sample statistics must be clearly marked as demonstration data. Do not present fabricated statistics as actual business achievements.
+
+Do not count inactive, duplicate, or test records as real operational statistics.
+
+## 7.6 Partners
+
+Allow administrators to configure genuine partner names and logos.
+
+Do not invent company partnerships or display third-party logos without appropriate authorization.
+
+Hide the partner section or show an honest empty state if no approved partners have been configured.
+
+## 7.7 Contact
+
+Include a contact or enquiry form with:
+
+- Name.
+- Phone or email.
+- Enquiry category.
+- Message.
+- Consent where required.
+
+Validate and safely store enquiries. Provide spam protection and appropriate access controls.
+
+Do not invent real contact information. Use clearly labelled configuration placeholders until actual details are provided.
+
+## 7.8 Design quality
+
+Use a professional dairy/agriculture-inspired visual identity.
+
+Suggested direction:
+
+- White and soft neutral backgrounds.
+- Deep green primary accents.
+- Restrained blue or warm neutral secondary accents.
+- Clean typography.
+- Good spacing.
+- Clear cards and tables.
+- Subtle animation only where useful.
+- Consistent icons.
+- Accessible contrast.
+- Responsive layouts.
+- Useful empty, loading, success, and error states.
+
+Avoid an overcrowded dashboard, excessive gradients, unnecessary animations, or a generic template that has no relationship to dairy procurement.
+
+---
+
+# 8. ADMINISTRATOR APPLICATION
+
+Create a complete admin login and internal management interface.
+
+The admin dashboard must display real database-backed information.
+
+## 8.1 Main navigation
+
+Provide sections for:
+
+- Overview.
+- Farmers.
+- Daily Collections.
+- Quality Testing.
+- Procurement Rates.
+- Inventory.
+- Company Management.
+- Orders and Deliveries.
+- Farmer Payments.
+- Company Receipts.
+- Invoices.
+- Expenses.
+- Reports.
+- User Management.
+- Audit Logs.
+- Settings.
+
+Use a consistent sidebar or navigation layout.
+
+## 8.2 Dashboard summary cards
+
+Show:
+
+- Total registered farmers.
+- Active farmers.
+- Today's collection quantity.
+- Today's accepted quantity.
+- Today's rejected quantity.
+- Milk awaiting quality decisions.
+- Available inventory.
+- Farmer earnings for the selected period.
+- Farmer payments completed.
+- Outstanding farmer payables.
+- Company sales for the selected period.
+- Company outstanding receivables.
+
+Clearly label each metric's period and meaning.
+
+Do not mix monthly totals with lifetime totals.
+
+## 8.3 Dashboard graphs
+
+Provide useful graphs, including:
+
+- Daily milk collection trend.
+- Accepted versus rejected milk.
+- Milk quantity by shift.
+- Procurement spending over time.
+- Farmer payment trend.
+- Company delivery trend.
+- Inventory movement.
+- Revenue and expenses, where the underlying data supports the calculation.
+
+Add date filters and appropriate empty states.
+
+Graphs must use actual API data rather than hardcoded demonstration arrays.
+
+---
+
+# 9. FARMER MANAGEMENT
+
+Create a fully functional farmer management module.
+
+## 9.1 Farmer listing
+
+Display:
+
+- Farmer ID.
+- Name.
+- Phone.
+- Village.
+- Registration date.
+- Active status.
+- Today's collection quantity.
+- Current outstanding payable balance, where appropriate.
+
+Support:
+
+- Search by ID or name.
+- Phone search where permitted.
+- Village filtering.
+- Active/inactive filtering.
+- Pagination.
+- Sorting.
+
+Do not load every record into the browser when the database is large.
+
+## 9.2 Add farmer
+
+Create a validated registration form.
+
+Required fields should be clearly marked.
+
+Generate the Farmer ID automatically.
+
+Prevent duplicate identifiers and handle duplicate contact details according to the business's rules.
+
+## 9.3 Farmer detail page
+
+Display:
+
+- Farmer profile.
+- Collection history.
+- Accepted and rejected quantities.
+- Daily and monthly supply.
+- Number of distinct days supplying milk.
+- Earnings history.
+- Payments received.
+- Pending payments.
+- Outstanding balance.
+- Quality history.
+- Rate history.
+- Related batches and destinations when traceability data supports them.
+
+Provide filters for date range, shift, milk type, and collection status.
+
+## 9.4 Farmer status
+
+Allow authorized administrators to activate or deactivate a farmer.
+
+Do not delete financial history when a farmer becomes inactive.
+
+Prevent inactive farmers from receiving new collections unless an authorized exception is implemented and audited.
+
+---
+
+# 10. DAILY MILK COLLECTION WORKFLOW
+
+This is one of the most important modules. Implement it carefully.
+
+## 10.1 New collection form
+
+The operator should be able to:
+
+1. Search for a farmer by Farmer ID, name, or permitted phone search.
+2. Select the correct farmer.
+3. Confirm the farmer's identity from the displayed record.
+4. Select milk type.
+5. Enter measured quantity.
+6. Select morning or evening shift.
+7. Record the collection date and time.
+8. Save the collection.
+9. Continue to quality testing.
+
+Include sensible defaults for the current date, current time, and shift, but allow authorized corrections.
+
+## 10.2 Collection validation
+
+Validate on the backend:
+
+- Farmer exists.
+- Farmer is eligible to supply milk.
+- Quantity is positive and within configured operational limits.
+- Milk type is valid.
+- Shift is valid.
+- Date is valid.
+- Rate is applicable.
+- Duplicate submission has not occurred.
+- User is authorized.
+
+Do not rely solely on frontend validation.
+
+## 10.3 Rate calculation
+
+Retrieve the applicable rate from the rate-management service.
+
+Default procurement rate: ₹80 per litre.
+
+Store the rate and calculation with the collection.
+
+Do not let the client submit an arbitrary final payable amount.
+
+## 10.4 Quality decision
+
+A new collection must not enter saleable inventory until the required quality decision is completed.
+
+The operator can record measurements and then explicitly accept, reject, or partially accept the collection if that is supported.
+
+Record who made the decision and when.
+
+If the decision is changed, preserve the old decision in audit history and correctly reconcile any inventory and earnings that were already posted.
+
+## 10.5 Final collection summary
+
+Show:
+
+- Collection ID.
+- Farmer ID and name.
+- Collection date and shift.
+- Measured quantity.
+- Accepted quantity.
+- Rejected quantity.
+- Applied procurement rate.
+- Gross payable amount.
+- Quality status.
+- Inventory status.
+
+The same authoritative collection record must be used throughout the application.
+
+Do not create unrelated copies of a collection for the farmer, administrator, and inventory.
+
+---
+
+# 11. QUALITY TESTING AND MACHINE LEARNING
+
+## 11.1 Manual quality testing
+
+Create a page for entering actual measurements.
+
+Display:
+
+- Collection reference.
+- Farmer reference.
+- Measured pH.
+- Temperature.
+- Fat percentage.
+- Other available measurements.
+- Tester.
+- Test time.
+- Quality decision.
+- Reason for rejection or correction.
+
+Validate ranges and units according to the configured test method.
+
+Do not invent acceptable quality limits. Where authoritative limits have not been established, make the limits configurable and clearly indicate that the application requires validated operational rules.
+
+## 11.2 Machine-learning integration
+
+Inspect the existing dataset and model before integrating them.
+
+If the existing milk dataset is available, inspect:
+
+- Columns.
+- Target labels.
+- Missing values.
+- Duplicates.
+- Class distribution.
+- Data leakage risks.
+- Train/test split strategy.
+- Model evaluation metrics.
+- Feature compatibility with the live collection form.
+
+Avoid training and evaluating on duplicate rows that leak the same examples into both training and test sets.
+
+Do not claim real-world generalization from a small or duplicated dataset.
+
+Save the model and preprocessing pipeline reproducibly.
+
+Create a service that accepts supported measurements and returns a prediction with a clearly labelled result.
+
+If the model is missing or unsuitable, keep the prediction feature unavailable or clearly labelled as a demonstration. Do not fabricate predictions.
+
+## 11.3 Important safety rule
+
+The ML output is advisory only.
+
+It must never automatically certify that milk is safe for consumption.
+
+The actual acceptance decision must follow configured operational rules and authorized human review.
+
+Do not silently replace a measured value with a model prediction.
+
+---
+
+# 12. INVENTORY MANAGEMENT
+
+Create an inventory page showing:
+
+- Available litres by milk type.
+- Available quantity by batch.
+- Pending quantity excluded from saleable stock.
+- Rejected quantity excluded from saleable stock.
+- Incoming accepted milk.
+- Outgoing dispatched milk.
+- Inventory adjustments.
+- Current stock.
+- Batch history.
+
+Provide inventory movement records containing:
+
+- Movement ID.
+- Batch ID.
+- Movement type.
+- Quantity.
+- Source or destination.
+- Related collection or delivery.
+- Timestamp.
+- Authorized user.
+- Reason, where required.
+
+Support filtering by date, batch, milk type, and movement type.
+
+Inventory calculations must use database records, not values stored only in the frontend.
+
+Protect all stock changes with transactions.
+
+Prevent two concurrent dispatches from selling the same remaining stock.
+
+Provide an inventory reconciliation report.
+
+Do not allow manual stock corrections without permission, reason, and audit record.
+
+---
+
+# 13. FARMER PAYMENT MANAGEMENT
+
+Build a complete payable and payment management workflow.
+
+## 13.1 Farmer account summary
+
+Display:
+
+- Total eligible earnings.
+- Completed payments.
+- Pending payments.
+- Failed payments.
+- Outstanding amount.
+- Advance or credit balance, if applicable.
+
+Clearly define the selected date range and calculation method.
+
+## 13.2 Payment creation
+
+The administrator selects a farmer and sees the calculated outstanding balance.
+
+The administrator enters:
+
+- Amount.
+- Payment method.
+- Payment date.
+- Reference.
+- Notes.
+
+The backend validates the amount and creates the payment record.
+
+Do not permit a payment to exceed the permitted balance unless an explicit advance/overpayment workflow allows it.
+
+Support partial payment.
+
+## 13.3 Payment history
+
+Display:
+
+- Payment ID.
+- Date.
+- Amount.
+- Method.
+- Reference.
+- Status.
+- Recorded by.
+- Related allocations.
+
+Provide date filters and export options where appropriate.
+
+Pending or failed payments must not be counted as completed payments.
+
+## 13.4 Farmer statements
+
+Generate a clear farmer statement containing:
+
+- Opening balance.
+- Collections and eligible earnings.
+- Payments.
+- Adjustments.
+- Closing balance.
+- Date range.
+- Statement generation date.
+
+Ensure statement totals match the database ledger.
+
+---
+
+# 14. COMPANY MANAGEMENT
+
+Companies are managed internally by administrators.
+
+Create pages for:
+
+- Company list.
+- Register company.
+- Company details.
+- Order history.
+- Delivery history.
+- Invoice history.
+- Receipt history.
+- Outstanding balance.
+- Payment terms.
+
+Company detail pages should display actual data, including:
+
+- Company ID.
+- Name.
+- Contact information.
+- Total ordered quantity.
+- Total delivered quantity.
+- Current-period supply.
+- Invoices issued.
+- Receipts completed.
+- Outstanding receivables.
+
+Do not create a company login portal in this version.
+
+---
+
+# 15. ORDER, DISPATCH, AND DELIVERY WORKFLOW
+
+Implement the workflow as separate, traceable stages.
+
+1. Select the company.
+2. Create an order.
+3. Enter the milk type, ordered quantity, and selling rate.
+4. Save the order.
+5. Review available inventory.
+6. Create a dispatch using available batches.
+7. Deduct stock atomically.
+8. Record the delivered quantity and delivery details.
+9. Record the actual delivery status.
+10. Generate the appropriate invoice.
+11. Record receipts when payments are received.
+12. Update the company's outstanding balance.
+
+Do not create an invoice for milk that was never delivered unless the business explicitly supports a different documented billing model.
+
+Prevent duplicate stock deductions, duplicate delivery postings, and duplicate invoices.
+
+Support partial deliveries when required.
+
+Maintain source batch references for traceability.
+
+---
+
+# 16. INVOICES AND DOCUMENTS
+
+Generate professional, printable invoices and farmer statements.
+
+Invoices should contain:
+
+- MilkMetrics business details from configuration.
+- Invoice number.
+- Invoice date.
+- Customer details.
+- Related delivery references.
+- Milk type.
+- Quantity.
+- Selling rate.
+- Subtotal.
+- Tax, if applicable and configured.
+- Total.
+- Amount received.
+- Outstanding amount.
+- Due date.
+- Payment status.
+
+Do not invent the business's legal name, GSTIN, address, bank details, or tax registration.
+
+Use placeholders until real details are configured.
+
+Use correct decimal rounding and server-side calculations.
+
+Make invoices printable and suitable for PDF generation if the required dependency is installed and tested.
+
+---
+
+# 17. REPORTS AND ANALYTICS
+
+Build a reporting module with date filters.
+
+Include:
+
+1. Daily collection report.
+2. Morning/evening shift report.
+3. Farmer-wise collection report.
+4. Accepted versus rejected milk report.
+5. Milk-quality report.
+6. Procurement rate history.
+7. Farmer earnings report.
+8. Farmer payment report.
+9. Farmer outstanding balance report.
+10. Inventory report.
+11. Inventory movement report.
+12. Company order report.
+13. Company delivery report.
+14. Invoice and receipt report.
+15. Company outstanding receivables.
+16. Expense report.
+17. Revenue and operating expense summary.
+18. Traceability report linking collections, batches, and deliveries.
+
+Use consistent date and time handling.
+
+Ensure totals are calculated by the backend and match the source records.
+
+Provide CSV export for relevant tables and reports. Protect exports using the same authorization rules as the underlying records.
+
+Do not expose other farmers' private information through a farmer-facing export.
+
+---
+
+# 18. FARMER PORTAL
+
+Implement a secure farmer-facing portal after the core backend and admin workflow work correctly.
+
+Each farmer must see only their own records.
+
+## 18.1 Farmer dashboard
+
+Display:
+
+- Farmer ID.
+- Profile information.
+- Today's recorded milk quantity.
+- Current month's accepted milk quantity.
+- Total number of distinct supply days.
+- Current month's eligible earnings.
+- Payments received this month.
+- Outstanding payable balance.
+- Recent collection history.
+
+## 18.2 Collection history
+
+Show:
+
+- Date.
+- Shift.
+- Milk type.
+- Measured quantity.
+- Accepted quantity.
+- Rejected quantity.
+- Quality status.
+- Applied rate.
+- Earnings.
+
+Farmers must not edit official collection quantities, quality decisions, rates, payments, or inventory.
+
+Provide a correction-request mechanism if useful. Requests must go to an authorized administrator and must not alter official records until approved.
+
+## 18.3 Payments
+
+Display:
+
+- Completed payments.
+- Pending payments.
+- Failed payments.
+- Payment dates.
+- Payment methods.
+- References where safe to disclose.
+- Monthly summaries.
+- Downloadable statement if supported.
+
+Do not expose sensitive payment details.
+
+## 18.4 Graphs
+
+Display useful graphs for:
+
+- Daily accepted milk quantity.
+- Monthly milk supply.
+- Earnings over time.
+- Payment history.
+- Quality history.
+
+Use real API data.
+
+Handle empty data without errors.
+
+---
+
+# 19. USER AND OPERATOR MANAGEMENT
+
+Implement administrator controls for:
+
+- Creating authorized users.
+- Assigning roles.
+- Linking a farmer user account to the correct farmer record.
+- Activating and deactivating accounts.
+- Resetting passwords securely.
+- Reviewing account status.
+- Reviewing relevant audit events.
+
+Do not allow public registration to create administrator accounts.
+
+Prevent duplicate farmer-account links.
+
+Prevent one farmer from being linked to another farmer's account.
+
+Do not store passwords in notes or audit logs.
+
+---
+
+# 20. SETTINGS
+
+Create a settings module for configurable values such as:
+
+- Business name.
+- Business contact information.
+- Logo.
+- Address.
+- Default currency: INR.
+- Time zone: Asia/Kolkata.
+- Default procurement rate.
+- Milk types.
+- Collection shifts.
+- Quality measurement configuration.
+- Quality decision rules.
+- Payment methods.
+- Invoice numbering rules.
+- Payment terms.
+- Report preferences.
+
+Use ₹ for currency display.
+
+Store timestamps consistently and display business dates and times using the configured time zone.
+
+Do not let ordinary users change security-sensitive settings.
+
+All important setting changes must be validated and audited.
+
+---
+
+# 21. API DESIGN
+
+Build a consistent API layer with appropriate HTTP methods, status codes, validation, authentication, authorization, and error responses.
+
+Example API groups:
+
+Authentication:
+- `POST /api/auth/login`
+- `POST /api/auth/logout`
+- `GET /api/auth/session`
+
+Farmers:
+- `GET /api/farmers`
+- `POST /api/farmers`
+- `GET /api/farmers/<id>`
+- `PATCH /api/farmers/<id>`
+- `GET /api/farmers/<id>/collections`
+- `GET /api/farmers/<id>/earnings`
+- `GET /api/farmers/<id>/payments`
+
+Collections:
+- `GET /api/collections`
+- `POST /api/collections`
+- `GET /api/collections/<id>`
+- `PATCH /api/collections/<id>` for explicitly permitted changes
+- `POST /api/collections/<id>/quality`
+- `POST /api/collections/<id>/decision`
+
+Rates:
+- `GET /api/procurement-rates`
+- `POST /api/procurement-rates`
+
+Inventory:
+- `GET /api/inventory`
+- `GET /api/inventory/movements`
+- `GET /api/inventory/batches`
+- `POST /api/inventory/adjustments`
+
+Payments:
+- `GET /api/payments`
+- `POST /api/farmers/<id>/payments`
+- `GET /api/farmers/<id>/payments`
+
+Companies:
+- `GET /api/companies`
+- `POST /api/companies`
+- `GET /api/companies/<id>`
+
+Orders and deliveries:
+- `GET /api/companies/<id>/orders`
+- `POST /api/companies/<id>/orders`
+- `POST /api/companies/<id>/deliveries`
+- `GET /api/companies/<id>/deliveries`
+
+Invoices and receipts:
+- `POST /api/companies/<id>/invoices`
+- `GET /api/companies/<id>/invoices`
+- `POST /api/companies/<id>/payments`
+- `GET /api/companies/<id>/balance`
+
+Reports:
+- `GET /api/reports/collections`
+- `GET /api/reports/farmer-payables`
+- `GET /api/reports/inventory`
+- `GET /api/reports/company-receivables`
+
+These are suggested endpoint names, not a reason to create duplicate or conflicting routes. Inspect the actual implementation and use one consistent API design.
+
+Use pagination for large lists.
+
+Use consistent JSON response formats.
+
+Validate identifiers, dates, quantities, money values, and enum values.
+
+Do not expose internal stack traces.
+
+Do not return confidential columns merely because they exist in a database model.
+
+---
+
+# 22. UI FUNCTIONALITY REQUIREMENTS
+
+Every visible button, form, filter, search field, menu, table action, and graph control must have a working purpose.
+
+Implement:
+
+- Loading indicators.
+- Validation messages.
+- Success notifications.
+- Error messages.
+- Empty states.
+- Confirmation before destructive or irreversible actions.
+- Pagination.
+- Search.
+- Filtering.
+- Sorting where appropriate.
+- Responsive navigation.
+- Accessible form labels.
+- Keyboard-friendly controls.
+- Consistent date and currency formatting.
+
+Use backend pagination and filtering for large datasets.
+
+Do not use placeholder buttons that do nothing.
+
+Do not use fake hardcoded metrics in production dashboards.
+
+Do not show success messages when an API operation failed.
+
+Avoid full-page reloads where unnecessary, but prioritize correctness and accessibility over animation.
+
+---
+
+# 23. BUSINESS LOGIC AND TRANSACTION INTEGRITY
+
+Implement business rules in service functions rather than duplicating them across API routes.
+
+Use database transactions for operations involving multiple records.
+
+Examples:
+
+- Accepting a collection and creating its inventory movement.
+- Posting a collection's eligible earnings.
+- Recording payment allocations.
+- Dispatching milk and deducting inventory.
+- Creating delivery and invoice records where they must be atomic.
+
+If any step fails, roll back all changes that must succeed together.
+
+Protect against duplicate submissions and concurrent updates.
+
+Use appropriate database constraints in addition to application validation.
+
+Use a consistent rounding policy for monetary calculations.
+
+Avoid updating a financial balance through unrelated manual edits. Calculate balances from authoritative ledger entries or maintain a properly reconciled balance derived transactionally from those entries.
+
+Add audit records for material changes.
+
+---
+
+# 24. TESTING REQUIREMENTS
+
+Testing is mandatory. Do not claim success because the application starts.
+
+Create isolated automated tests using a separate test database.
+
+## 24.1 Authentication tests
+
+Test:
+
+- Valid admin login.
+- Invalid credentials.
+- Logout.
+- Session expiry or invalid session.
+- Inactive account.
+- Initial admin setup protection.
+- Role restrictions.
+- Farmer access to own records.
+- Farmer denial when requesting another farmer's records.
+- Anonymous access to protected APIs.
+
+## 24.2 Farmer tests
+
+Test:
+
+- Successful creation.
+- Invalid input.
+- Unique Farmer ID.
+- Duplicate handling.
+- Updating permitted fields.
+- Inactive farmer restrictions.
+- Privacy-safe API responses.
+
+## 24.3 Collection tests
+
+Test:
+
+- Collection creation.
+- Correct farmer linkage.
+- Invalid and negative quantities.
+- Invalid dates and shifts.
+- Duplicate submission handling.
+- Default ₹80/L rate.
+- Correct amount calculation.
+- Historical rate preservation.
+- Quality decision transitions.
+- Accepted and rejected quantity handling.
+- Correction and audit behavior.
+
+## 24.4 Payment tests
+
+Test:
+
+- Full payment.
+- Partial payment.
+- Pending payment.
+- Failed payment.
+- Reversal or adjustment.
+- Duplicate reference handling according to the defined rules.
+- Outstanding balance calculation.
+- No double counting.
+
+## 24.5 Inventory tests
+
+Test:
+
+- Accepted milk enters saleable stock.
+- Rejected milk does not enter saleable stock.
+- Pending milk does not enter saleable stock.
+- Correct stock deduction.
+- No negative inventory.
+- Dispatch cannot exceed available stock.
+- Duplicate dispatch prevention.
+- Transaction rollback.
+- Batch traceability.
+- Inventory corrections.
+
+## 24.6 Company tests
+
+Test:
+
+- Company registration.
+- Order creation.
+- Partial delivery.
+- Full delivery.
+- Invoice calculation.
+- Partial receipt.
+- Outstanding receivables.
+- Duplicate invoice prevention.
+- Inventory consistency.
+
+## 24.7 API and security tests
+
+Test:
+
+- Expected HTTP status codes.
+- Validation errors.
+- Unauthorized requests.
+- Forbidden requests.
+- Cross-user access.
+- Sensitive response fields.
+- Pagination and filtering.
+- Error handling.
+
+## 24.8 Live end-to-end test
+
+Start the application using the documented startup command.
+
+Against the actual running server, verify a complete isolated workflow:
+
+1. Create or authenticate an administrator using the supported secure setup.
+2. Register a test farmer.
+3. Create a collection for 12.5 litres at ₹80/L.
+4. Enter quality measurements.
+5. Accept the collection.
+6. Confirm accepted inventory increases by 12.5 litres.
+7. Confirm eligible gross earnings equal ₹1,000.
+8. Change the rate for a future effective date and verify the old collection remains unchanged.
+9. Record a ₹250 completed farmer payment and verify the outstanding balance is correct.
+10. Register a test company.
+11. Create a five-litre order at a configured selling rate.
+12. Dispatch and deliver five litres.
+13. Confirm inventory decreases correctly.
+14. Create the invoice and record a partial receipt.
+15. Verify company receivables.
+16. Verify role restrictions and sensitive response fields.
+17. Confirm no test data has leaked into unrelated records.
+
+Run tests against an isolated database and use unique test identifiers. Clean up only the test records you created. Never reset or delete the real business database during verification.
+
+If a live test fails, identify and fix the cause, then rerun it.
+
+---
+
+# 25. DATABASE MIGRATIONS AND DATA SAFETY
+
+Create migrations for schema changes.
+
+Do not rely on deleting the database and recreating it as a migration strategy.
+
+Do not use a destructive schema reset on an existing business database.
+
+Provide:
+
+- Database initialization instructions.
+- Migration commands.
+- Backup instructions.
+- Restore instructions.
+- Safe development seeding.
+- Test database configuration.
+
+Seed only safe demonstration data in development mode.
+
+Clearly identify demo data.
+
+Do not insert fake farmers, companies, payments, or business statistics into a production database.
+
+Ensure database initialization is idempotent where appropriate.
+
+Do not automatically create duplicate administrators or duplicate seed records on each startup.
+
+---
+
+# 26. ENVIRONMENT CONFIGURATION
+
+Create a documented `.env.example` containing configuration keys such as:
+
+```text
+FLASK_ENV=development
+SECRET_KEY=
+DB_MODE=sqlite
+SQLITE_PATH=
+MYSQL_HOST=localhost
+MYSQL_PORT=3306
+MYSQL_DATABASE=
+MYSQL_USER=
+MYSQL_PASSWORD=
+DEFAULT_PROCUREMENT_RATE=80
+TIMEZONE=Asia/Kolkata
+```
+
+Adjust these names to match the actual configuration implementation.
+
+Do not commit the real `.env` file.
+
+Validate required configuration at startup.
+
+If MySQL is selected but its connection fails, show a clear configuration error. Do not silently claim to be running against MySQL.
+
+Document how to create the virtual environment, install dependencies, configure the database, apply migrations, create the administrator, run tests, and start the server.
+
+---
+
+# 27. PERFORMANCE AND MAINTAINABILITY
+
+Implement:
+
+- Database indexes for frequently searched IDs and date fields.
+- Pagination.
+- Efficient aggregate queries.
+- Avoidance of N+1 query problems.
+- Consistent service-layer responsibilities.
+- Reusable validation functions.
+- Centralized error handling.
+- Structured logging.
+- Type hints where practical.
+- Clear function names.
+- Small, understandable modules.
+
+Do not put the entire application in one enormous Python file.
+
+Do not duplicate business logic between frontend and backend.
+
+Do not add unnecessary abstractions or complex design patterns.
+
+Prefer readable, maintainable code over clever shortcuts.
+
+Keep comments focused on explaining non-obvious logic.
+
+---
+
+# 28. IMPLEMENTATION MILESTONES
+
+Complete the application in the following order.
+
+Do not skip foundational requirements merely to produce a visually impressive dashboard.
+
+## Milestone 1: Foundation
+
+- Inspect the workspace.
+- Set up the project.
+- Configure Flask.
+- Configure SQLAlchemy.
+- Configure SQLite development mode and MySQL configuration.
+- Add environment configuration.
+- Add migrations.
+- Create database models.
+- Add health endpoint.
+- Add logging and error handling.
+- Verify that the application starts.
+
+Run the first tests before continuing.
+
+## Milestone 2: Authentication and authorization
+
+- Implement secure admin setup.
+- Implement login, logout, and session handling.
+- Implement roles and permission checks.
+- Implement farmer account linkage.
+- Add authorization tests.
+
+Run tests before continuing.
+
+## Milestone 3: Farmers and procurement rates
+
+- Implement farmer registration.
+- Implement Farmer ID generation.
+- Implement farmer listing and detail APIs.
+- Implement procurement rate management.
+- Set the default procurement rate to ₹80/L.
+- Test validation and historical rates.
+
+Run tests before continuing.
+
+## Milestone 4: Collections and quality
+
+- Implement collection entry.
+- Implement quality measurements.
+- Implement acceptance and rejection.
+- Implement rate snapshots and earnings.
+- Implement audit history.
+- Add the first functional admin collection screens.
+
+Run tests before continuing.
+
+## Milestone 5: Inventory and traceability
+
+- Implement batches.
+- Implement inventory movements.
+- Link accepted collections to inventory.
+- Implement stock validation.
+- Implement safe dispatch deductions.
+- Test transactional consistency.
+
+Run tests before continuing.
+
+## Milestone 6: Farmer payments
+
+- Implement earnings and payable calculations.
+- Implement payment creation and status.
+- Implement payment allocations.
+- Implement outstanding balances.
+- Implement statements and payment history.
+
+Run tests before continuing.
+
+## Milestone 7: Companies and deliveries
+
+- Implement company registration.
+- Implement orders.
+- Implement dispatch and delivery records.
+- Implement invoices and receipts.
+- Implement receivable calculations.
+- Test end-to-end consistency.
+
+Run tests before continuing.
+
+## Milestone 8: Admin UI
+
+- Implement the dashboard.
+- Implement farmer management.
+- Implement collection entry.
+- Implement quality testing.
+- Implement inventory.
+- Implement company management.
+- Implement payments and invoices.
+- Implement reports and settings.
+
+Connect every screen to the real APIs.
+
+Run tests before continuing.
+
+## Milestone 9: Farmer portal
+
+- Implement secure farmer dashboard.
+- Implement own-record access.
+- Implement collection history.
+- Implement earnings and payment history.
+- Implement graphs and statements.
+- Test cross-farmer access restrictions.
+
+Run tests before continuing.
+
+## Milestone 10: Public landing page
+
+- Implement branding and landing page.
+- Implement the how-it-works section.
+- Implement configurable partner display.
+- Implement verified statistics.
+- Implement contact enquiries.
+- Ensure no fake claims are shown as real.
+
+Run tests before continuing.
+
+## Milestone 11: Machine learning
+
+- Audit the dataset and model.
+- Implement or repair the prediction service if justified.
+- Validate input compatibility.
+- Document limitations.
+- Test that predictions never bypass the configured decision workflow.
+
+Run tests before continuing.
+
+## Milestone 12: Final verification
+
+- Run the entire automated test suite.
+- Start the actual application.
+- Verify key endpoints over HTTP.
+- Run the full procurement-to-delivery workflow.
+- Inspect database consistency.
+- Inspect sensitive API responses.
+- Verify SQLite development mode.
+- Test MySQL only if a real configured instance is available.
+- Fix discovered issues.
+- Complete README documentation.
+- Provide a final milestone checklist.
+
+---
+
+# 29. ACCEPTANCE CRITERIA
+
+The application is not complete merely because its pages load.
+
+The project is ready for an initial usable release only when:
+
+1. The application starts using documented commands.
+2. Database initialization and migrations work.
+3. Administrator authentication works.
+4. Permissions are enforced on the backend.
+5. Farmers can be registered and searched.
+6. Daily collections can be recorded against the correct farmer.
+7. Quality measurements and decisions are stored correctly.
+8. The default rate is ₹80/L and can be changed safely.
+9. Historical collections retain their original applied rates.
+10. Accepted milk enters inventory correctly.
+11. Rejected and pending milk are excluded from saleable inventory.
+12. Farmer earnings and payments reconcile.
+13. Company orders and deliveries work.
+14. Dispatches cannot cause negative stock.
+15. Invoices, receipts, and receivables reconcile.
+16. The farmer portal restricts users to their own records.
+17. Reports match the underlying records.
+18. The landing page uses truthful, configurable information.
+19. The automated test suite passes.
+20. A live HTTP test confirms the main workflows.
+21. Known limitations are documented.
+22. No existing business records were destroyed.
+
+MySQL must be labelled unverified if no real MySQL instance has been tested.
+
+Do not claim production readiness solely because the development test suite passes.
+
+---
+
+# 30. HOW TO WORK WITH ME
+
+I am building this project in VS Code and need code that is practical to understand and maintain.
+
+Follow these rules:
+
+- Work directly in the workspace.
+- Do not return only code snippets when actual project files should be created.
+- Do not stop after producing a plan.
+- Do not skip tests.
+- Do not silently leave TODOs for essential features.
+- Do not use hardcoded fake dashboard values.
+- Do not create a company dashboard.
+- Do not prioritize UI polish above working business logic.
+- Do not change the ₹80/L default without an explicit requirement.
+- Do not invent company partnerships, legal details, or real business data.
+- Do not claim a test passed unless it was actually run.
+- Do not claim an API works because its route exists in source code.
+- Do not claim MySQL works unless it has been tested against a configured MySQL instance.
+- Do not overwrite existing databases or datasets without a safe plan.
+- Fix errors before moving on to the next milestone.
+- Explain important technical decisions in simple language.
+- Keep documentation synchronized with the implementation.
+- If a required external service is unavailable, build the appropriate local implementation where feasible and document the limitation.
+- If a requirement is ambiguous, use a conservative, configurable design and document the assumption rather than inventing business rules.
+
+At the end of each milestone, report:
+1. What was implemented.
+2. Files created or modified.
+3. Database changes.
+4. Tests run and their actual results.
+5. Known bugs or limitations.
+6. The next milestone.
+
+Begin with workspace inspection and Milestone 1. Continue through the milestones in order, implementing and verifying the application rather than stopping at planning.

@@ -1,0 +1,6 @@
+{
+  "name": "MilkMetrics",
+  "description": "Comprehensive milk procurement, quality testing, inventory, farmer payments, and dairy distribution management platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
