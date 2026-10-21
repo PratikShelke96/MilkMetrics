@@ -23,11 +23,23 @@ NODE_ENV=development
 
 Use the exact connection string shown by Supabase **Connect**. For a deployed Node server, use the recommended session pooler connection string when required by the host's IPv4/network support. Keep the database password and `SECRET_KEY` private.
 
-## 3. Existing SQLite data
+## 3. Verify the live connection (read-only)
+
+1. Copy `.env.example` to `.env` in the repository root.
+2. Replace the placeholder `DATABASE_URL` with the exact URI from Supabase **Connect**. URL-encode special characters in the password if required by the URI format.
+3. From the project directory, run:
+
+   ```bash
+   npm run db:check
+   ```
+
+This opens a PostgreSQL connection, verifies the expected public tables, and prints their row counts. It does not insert, update, or delete application data. If the command fails, inspect the error locally; never post the full connection URI or password in an issue or chat.
+
+## 4. Existing SQLite data
 
 Do not delete `data/milkmetrics.db` until the migration has been validated and backed up. The existing `migrate-sqlite-to-supabase.ts` script expects the destination tables to exist and to be empty. Run it only after checking the current script, the source database path, table counts, and target project. The migration must be treated as a one-time data transfer, not a runtime database fallback.
 
-## 4. Current migration status
+## 5. Current migration status
 
 - [x] Initial PostgreSQL schema and indexes added.
 - [x] PostgreSQL connection/query/transaction helpers added.
