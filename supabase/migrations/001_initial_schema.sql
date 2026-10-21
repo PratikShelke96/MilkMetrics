@@ -264,9 +264,12 @@ create index if not exists idx_invoices_company on company_invoices (company_id,
 create index if not exists idx_audit_time on audit_logs (created_at);
 
 insert into procurement_rates (milk_type, rate_per_litre, effective_from, is_active, changed_by, reason)
-select milk_type, 80.00, now(), 1, 'system', 'Default baseline procurement rate'
+select defaults.milk_type, 80.00, now(), 1, 'system', 'Default baseline procurement rate'
 from (values ('Cow'), ('Buffalo'), ('Mixed')) as defaults(milk_type)
-where not exists (select 1 from procurement_rates);
+where not exists (
+  select 1 from procurement_rates existing
+  where existing.milk_type = defaults.milk_type and existing.is_active = 1
+);
 
 insert into system_settings (key, value)
 values
