@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
-import { getDatabase } from './db.js';
+import { getSupabaseClient } from './supabase.js';
 import type { User, UserRole } from './types.js';
 
 const SECRET_KEY = process.env.SECRET_KEY || 'milkmetrics-super-secure-jwt-key-2026';
@@ -75,8 +75,11 @@ export interface AuthenticatedRequest extends Request {
   user?: SessionPayload;
 }
 
-export function authenticateToken(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
-  // Check Authorization header or cookie
+export async function authenticateToken(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   let token: string | undefined;
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -96,16 +99,31 @@ export function authenticateToken(req: AuthenticatedRequest, res: Response, next
     return;
   }
 
-  // Check if account is still active in database
-  const db = getDatabase();
-  const user = db.prepare('SELECT id, is_active FROM users WHERE id = ?').get(payload.userId) as { id: number; is_active: number } | undefined;
-  if (!user || user.is_active !== 1) {
-    res.status(403).json({ error: 'Account is inactive or disabled. Contact administrator.' });
-    return;
-  }
+  try {
+    const supabase = getSupabaseClient();
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('id, is_active')
+      .eq('id', payload.userId)
+      .maybeSingle();
 
-  req.user = payload;
-  next();
+    if (error) {
+      console.error('Auth lookup error:', error);
+      res.status(503).json({ error: 'Database authentication check unavailable.' });
+      return;
+    }
+
+    if (!user || user.is_active !== 1) {
+      res.status(403).json({ error: 'Account is inactive or disabled. Contact administrator.' });
+      return;
+    }
+
+    req.user = payload;
+    next();
+  } catch (err) {
+    console.error('Authentication middleware error:', err);
+    res.status(503).json({ error: (err as Error).message || 'Authentication service error.' });
+  }
 }
 
 export function requireRole(allowedRoles: UserRole | UserRole[]) {

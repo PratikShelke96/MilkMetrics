@@ -1,10 +1,18 @@
-import { getDatabase } from '../db.js';
+import { getSupabaseClient, throwIfSupabaseError } from '../supabase.js';
 import type { Farmer } from '../types.js';
 import { recordAuditLog } from './auditService.js';
 
-export function generateNextFarmerId(): string {
-  const db = getDatabase();
-  const row = db.prepare('SELECT farmer_id FROM farmers ORDER BY id DESC LIMIT 1').get() as { farmer_id: string } | undefined;
+export async function generateNextFarmerId(): Promise<string> {
+  const supabase = getSupabaseClient();
+  const { data: row, error } = await supabase
+    .from('farmers')
+    .select('farmer_id')
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  throwIfSupabaseError(error, 'Failed generating next farmer ID');
+
   if (!row || !row.farmer_id) {
     return 'FMR-00001';
   }
@@ -24,69 +32,112 @@ export interface FarmerFilters {
   limit?: number;
 }
 
-export function listFarmers(filters: FarmerFilters = {}): { farmers: (Farmer & { outstanding_balance: number; total_accepted_litres: number; total_collections: number })[]; total: number; page: number; limit: number } {
-  const db = getDatabase();
+export async function listFarmers(filters: FarmerFilters = {}): Promise<{
+  farmers: (Farmer & { outstanding_balance: number; total_accepted_litres: number; total_collections: number })[];
+  total: number;
+  page: number;
+  limit: number;
+}> {
+  const supabase = getSupabaseClient();
   const page = Math.max(1, filters.page || 1);
   const limit = Math.max(1, Math.min(100, filters.limit || 20));
   const offset = (page - 1) * limit;
 
-  const conditions: string[] = [];
-  const params: any[] = [];
+  let query = supabase.from('farmers').select('*', { count: 'exact' });
 
   if (filters.search) {
-    conditions.push('(full_name LIKE ? OR farmer_id LIKE ? OR mobile_number LIKE ?)');
-    const searchTerm = `%${filters.search.trim()}%`;
-    params.push(searchTerm, searchTerm, searchTerm);
+    const term = filters.search.trim().replace(/[,%()]/g, '');
+    if (term) {
+      query = query.or(
+        `full_name.ilike.%${term}%,farmer_id.ilike.%${term}%,mobile_number.ilike.%${term}%`
+      );
+    }
   }
 
   if (filters.village) {
-    conditions.push('village LIKE ?');
-    params.push(`%${filters.village.trim()}%`);
+    query = query.ilike('village', `%${filters.village.trim()}%`);
   }
 
   if (filters.isActive !== undefined) {
-    conditions.push('is_active = ?');
-    params.push(filters.isActive ? 1 : 0);
+    query = query.eq('is_active', filters.isActive ? 1 : 0);
   }
 
-  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const { data: rows, count, error } = await query
+    .order('id', { ascending: false })
+    .range(offset, offset + limit - 1);
 
-  const countRow = db.prepare(`SELECT COUNT(*) as count FROM farmers ${whereClause}`).get(...params) as { count: number };
-  const total = countRow.count;
+  throwIfSupabaseError(error, 'Failed listing farmers');
 
-  const rows = db.prepare(`
-    SELECT * FROM farmers 
-    ${whereClause}
-    ORDER BY id DESC 
-    LIMIT ? OFFSET ?
-  `).all(...params, limit, offset) as unknown as Farmer[];
+  const farmers = (rows ?? []) as Farmer[];
+  if (farmers.length === 0) {
+    return { farmers: [], total: count ?? 0, page, limit };
+  }
 
-  // Attach calculated balance and supply metrics for each farmer
-  const enriched = rows.map((farmer) => {
-    const metrics = getFarmerFinancialSummary(farmer.farmer_id);
+  const farmerIds = farmers.map((f) => f.farmer_id);
+
+  const [{ data: collections, error: colErr }, { data: payments, error: payErr }] = await Promise.all([
+    supabase
+      .from('collections')
+      .select('farmer_id, accepted_quantity, gross_payable')
+      .in('farmer_id', farmerIds)
+      .in('quality_status', ['accepted', 'partially_accepted']),
+    supabase
+      .from('farmer_payments')
+      .select('farmer_id, amount')
+      .in('farmer_id', farmerIds)
+      .eq('status', 'completed'),
+  ]);
+
+  throwIfSupabaseError(colErr, 'Failed fetching farmer collection summaries');
+  throwIfSupabaseError(payErr, 'Failed fetching farmer payment summaries');
+
+  const colMap = new Map<string, { accepted: number; earnings: number; count: number }>();
+  for (const c of collections ?? []) {
+    const entry = colMap.get(c.farmer_id) || { accepted: 0, earnings: 0, count: 0 };
+    entry.accepted += Number(c.accepted_quantity || 0);
+    entry.earnings += Number(c.gross_payable || 0);
+    entry.count += 1;
+    colMap.set(c.farmer_id, entry);
+  }
+
+  const payMap = new Map<string, number>();
+  for (const p of payments ?? []) {
+    payMap.set(p.farmer_id, (payMap.get(p.farmer_id) || 0) + Number(p.amount || 0));
+  }
+
+  const enriched = farmers.map((farmer) => {
+    const cStats = colMap.get(farmer.farmer_id) || { accepted: 0, earnings: 0, count: 0 };
+    const totalEarnings = Math.round(cStats.earnings * 100) / 100;
+    const completedPayments = Math.round((payMap.get(farmer.farmer_id) || 0) * 100) / 100;
     return {
       ...farmer,
-      outstanding_balance: metrics.outstandingBalance,
-      total_accepted_litres: metrics.totalAcceptedLitres,
-      total_collections: metrics.totalCollections,
+      outstanding_balance: Math.round((totalEarnings - completedPayments) * 100) / 100,
+      total_accepted_litres: Math.round(cStats.accepted * 100) / 100,
+      total_collections: cStats.count,
     };
   });
 
   return {
     farmers: enriched,
-    total,
+    total: count ?? enriched.length,
     page,
     limit,
   };
 }
 
-export function getFarmerById(farmerId: string): Farmer | null {
-  const db = getDatabase();
-  const farmer = db.prepare('SELECT * FROM farmers WHERE farmer_id = ?').get(farmerId) as unknown as Farmer | undefined;
-  return farmer || null;
+export async function getFarmerById(farmerId: string): Promise<Farmer | null> {
+  const supabase = getSupabaseClient();
+  const { data: farmer, error } = await supabase
+    .from('farmers')
+    .select('*')
+    .eq('farmer_id', farmerId)
+    .maybeSingle();
+
+  throwIfSupabaseError(error, 'Failed fetching farmer');
+  return (farmer as Farmer) || null;
 }
 
-export function createFarmer(data: {
+export async function createFarmer(data: {
   fullName: string;
   mobileNumber: string;
   address: string;
@@ -100,8 +151,7 @@ export function createFarmer(data: {
   notes?: string | null;
   actorUsername: string;
   actorRole: string;
-}): Farmer {
-  // Input validations
+}): Promise<Farmer> {
   if (!data.fullName || data.fullName.trim().length < 2) {
     throw new Error('Full name is required (minimum 2 characters).');
   }
@@ -113,38 +163,36 @@ export function createFarmer(data: {
     throw new Error('Village, District, and State are required.');
   }
 
-  const db = getDatabase();
-  const farmerId = generateNextFarmerId();
+  const supabase = getSupabaseClient();
+  const farmerId = await generateNextFarmerId();
   const now = new Date().toISOString();
   const regDate = data.registrationDate || now.split('T')[0];
 
-  const insert = db.prepare(`
-    INSERT INTO farmers (
-      farmer_id, full_name, mobile_number, address, village, taluka, district, state, pin_code,
-      registration_date, is_active, emergency_contact, notes, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
-  `);
+  const { data: created, error } = await supabase
+    .from('farmers')
+    .insert({
+      farmer_id: farmerId,
+      full_name: data.fullName.trim(),
+      mobile_number: cleanPhone,
+      address: data.address.trim(),
+      village: data.village.trim(),
+      taluka: data.taluka.trim(),
+      district: data.district.trim(),
+      state: data.state.trim(),
+      pin_code: data.pinCode.trim(),
+      registration_date: regDate,
+      is_active: 1,
+      emergency_contact: data.emergencyContact?.trim() || null,
+      notes: data.notes?.trim() || null,
+      created_at: now,
+      updated_at: now,
+    })
+    .select('*')
+    .single();
 
-  insert.run(
-    farmerId,
-    data.fullName.trim(),
-    cleanPhone,
-    data.address.trim(),
-    data.village.trim(),
-    data.taluka.trim(),
-    data.district.trim(),
-    data.state.trim(),
-    data.pinCode.trim(),
-    regDate,
-    data.emergencyContact?.trim() || null,
-    data.notes?.trim() || null,
-    now,
-    now
-  );
+  throwIfSupabaseError(error, 'Failed creating farmer');
 
-  const created = getFarmerById(farmerId)!;
-
-  recordAuditLog({
+  await recordAuditLog({
     action: 'FARMER_CREATED',
     actorUsername: data.actorUsername,
     actorRole: data.actorRole,
@@ -153,53 +201,72 @@ export function createFarmer(data: {
     details: {
       fullName: data.fullName,
       village: data.village,
-      mobileNumber: cleanPhone
-    }
+      mobileNumber: cleanPhone,
+    },
   });
 
-  return created;
+  return created as Farmer;
 }
 
-export function updateFarmer(farmerId: string, updates: Partial<Farmer>, actorUsername: string, actorRole: string): Farmer {
-  const db = getDatabase();
-  const existing = getFarmerById(farmerId);
+export async function updateFarmer(
+  farmerId: string,
+  updates: Partial<Farmer>,
+  actorUsername: string,
+  actorRole: string
+): Promise<Farmer> {
+  const existing = await getFarmerById(farmerId);
   if (!existing) {
     throw new Error(`Farmer ${farmerId} not found.`);
   }
 
-  const allowedFields = ['full_name', 'mobile_number', 'address', 'village', 'taluka', 'district', 'state', 'pin_code', 'emergency_contact', 'notes', 'is_active'];
-  const updateClauses: string[] = [];
-  const params: any[] = [];
+  const allowedFields = [
+    'full_name',
+    'mobile_number',
+    'address',
+    'village',
+    'taluka',
+    'district',
+    'state',
+    'pin_code',
+    'emergency_contact',
+    'notes',
+    'is_active',
+  ];
+  const patch: Record<string, unknown> = {};
 
   for (const [key, val] of Object.entries(updates)) {
     if (allowedFields.includes(key)) {
-      updateClauses.push(`${key} = ?`);
-      params.push(val);
+      patch[key] = val;
     }
   }
 
-  if (updateClauses.length === 0) return existing;
+  if (Object.keys(patch).length === 0) return existing;
 
-  const now = new Date().toISOString();
-  updateClauses.push('updated_at = ?');
-  params.push(now);
-  params.push(farmerId);
+  patch.updated_at = new Date().toISOString();
 
-  db.prepare(`UPDATE farmers SET ${updateClauses.join(', ')} WHERE farmer_id = ?`).run(...params);
+  const supabase = getSupabaseClient();
+  const { data: updated, error } = await supabase
+    .from('farmers')
+    .update(patch)
+    .eq('farmer_id', farmerId)
+    .select('*')
+    .single();
 
-  recordAuditLog({
+  throwIfSupabaseError(error, 'Failed updating farmer');
+
+  await recordAuditLog({
     action: 'FARMER_UPDATED',
     actorUsername,
     actorRole,
     targetType: 'farmers',
     targetId: farmerId,
-    details: updates
+    details: updates,
   });
 
-  return getFarmerById(farmerId)!;
+  return updated as Farmer;
 }
 
-export function getFarmerFinancialSummary(farmerId: string): {
+export async function getFarmerFinancialSummary(farmerId: string): Promise<{
   totalAcceptedLitres: number;
   totalRejectedLitres: number;
   totalCollections: number;
@@ -207,40 +274,51 @@ export function getFarmerFinancialSummary(farmerId: string): {
   completedPayments: number;
   pendingPayments: number;
   outstandingBalance: number;
-} {
-  const db = getDatabase();
+}> {
+  const supabase = getSupabaseClient();
 
-  // Aggregate accepted gross payables
-  const earningsRow = db.prepare(`
-    SELECT 
-      COALESCE(SUM(accepted_quantity), 0) as total_accepted,
-      COALESCE(SUM(rejected_quantity), 0) as total_rejected,
-      COUNT(*) as count_collections,
-      COALESCE(SUM(gross_payable), 0) as total_earnings
-    FROM collections 
-    WHERE farmer_id = ? AND quality_status IN ('accepted', 'partially_accepted')
-  `).get(farmerId) as { total_accepted: number; total_rejected: number; count_collections: number; total_earnings: number };
+  const [{ data: cols, error: colErr }, { data: pays, error: payErr }] = await Promise.all([
+    supabase
+      .from('collections')
+      .select('accepted_quantity, rejected_quantity, gross_payable')
+      .eq('farmer_id', farmerId)
+      .in('quality_status', ['accepted', 'partially_accepted']),
+    supabase
+      .from('farmer_payments')
+      .select('amount, status')
+      .eq('farmer_id', farmerId),
+  ]);
 
-  // Aggregate completed payments
-  const paidRow = db.prepare(`
-    SELECT 
-      COALESCE(SUM(CASE WHEN status = 'completed' THEN amount ELSE 0 END), 0) as completed_amount,
-      COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END), 0) as pending_amount
-    FROM farmer_payments 
-    WHERE farmer_id = ?
-  `).get(farmerId) as { completed_amount: number; pending_amount: number };
+  throwIfSupabaseError(colErr, 'Failed fetching farmer earnings');
+  throwIfSupabaseError(payErr, 'Failed fetching farmer payments');
 
-  const totalEarnings = Math.round(earningsRow.total_earnings * 100) / 100;
-  const completedPayments = Math.round(paidRow.completed_amount * 100) / 100;
+  let totalAccepted = 0;
+  let totalRejected = 0;
+  let totalEarningsRaw = 0;
+  for (const c of cols ?? []) {
+    totalAccepted += Number(c.accepted_quantity || 0);
+    totalRejected += Number(c.rejected_quantity || 0);
+    totalEarningsRaw += Number(c.gross_payable || 0);
+  }
+
+  let completedAmount = 0;
+  let pendingAmount = 0;
+  for (const p of pays ?? []) {
+    if (p.status === 'completed') completedAmount += Number(p.amount || 0);
+    if (p.status === 'pending') pendingAmount += Number(p.amount || 0);
+  }
+
+  const totalEarnings = Math.round(totalEarningsRaw * 100) / 100;
+  const completedPayments = Math.round(completedAmount * 100) / 100;
   const outstandingBalance = Math.round((totalEarnings - completedPayments) * 100) / 100;
 
   return {
-    totalAcceptedLitres: Math.round(earningsRow.total_accepted * 100) / 100,
-    totalRejectedLitres: Math.round(earningsRow.total_rejected * 100) / 100,
-    totalCollections: earningsRow.count_collections,
+    totalAcceptedLitres: Math.round(totalAccepted * 100) / 100,
+    totalRejectedLitres: Math.round(totalRejected * 100) / 100,
+    totalCollections: (cols ?? []).length,
     totalEarnings,
     completedPayments,
-    pendingPayments: Math.round(paidRow.pending_amount * 100) / 100,
+    pendingPayments: Math.round(pendingAmount * 100) / 100,
     outstandingBalance,
   };
 }

@@ -1,6 +1,6 @@
-import { getDatabase } from '../db.js';
+import { getSupabaseClient } from '../supabase.js';
 
-export function recordAuditLog(params: {
+export async function recordAuditLog(params: {
   action: string;
   actorUsername: string;
   actorRole: string;
@@ -8,25 +8,26 @@ export function recordAuditLog(params: {
   targetId: string;
   details: string | Record<string, unknown>;
   ipAddress?: string | null;
-}): void {
+}): Promise<void> {
   try {
-    const db = getDatabase();
+    const supabase = getSupabaseClient();
     const detailsStr = typeof params.details === 'string' ? params.details : JSON.stringify(params.details);
     const now = new Date().toISOString();
-    const stmt = db.prepare(`
-      INSERT INTO audit_logs (action, actor_username, actor_role, target_type, target_id, details, ip_address, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(
-      params.action,
-      params.actorUsername,
-      params.actorRole,
-      params.targetType,
-      params.targetId,
-      detailsStr,
-      params.ipAddress || null,
-      now
-    );
+
+    const { error } = await supabase.from('audit_logs').insert({
+      action: params.action,
+      actor_username: params.actorUsername,
+      actor_role: params.actorRole,
+      target_type: params.targetType,
+      target_id: params.targetId,
+      details: detailsStr,
+      ip_address: params.ipAddress || null,
+      created_at: now,
+    });
+
+    if (error) {
+      console.error('Audit logging error:', error.message);
+    }
   } catch (err) {
     console.error('Audit logging error:', err);
   }

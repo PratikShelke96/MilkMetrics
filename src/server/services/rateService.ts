@@ -1,29 +1,38 @@
-import { getDatabase } from '../db.js';
+import { getSupabaseClient, throwIfSupabaseError } from '../supabase.js';
 import type { ProcurementRate, MilkType } from '../types.js';
 import { recordAuditLog } from './auditService.js';
 
-export function getApplicableRate(milkType: string, dateStr?: string): number {
-  const db = getDatabase();
-  const targetDate = dateStr || new Date().toISOString();
+export async function getApplicableRate(milkType: string, dateStr?: string): Promise<number> {
+  const supabase = getSupabaseClient();
+  const rawDate = dateStr || new Date().toISOString();
+  // Normalize YYYY-MM-DD dates to end-of-day UTC so same-day ISO rates match cleanly
+  const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? `${rawDate}T23:59:59.999Z` : rawDate;
 
-  // Find the active rate effective on or before targetDate
-  const row = db.prepare(`
-    SELECT rate_per_litre 
-    FROM procurement_rates 
-    WHERE milk_type = ? 
-      AND is_active = 1 
-      AND effective_from <= ? 
-      AND (effective_to IS NULL OR effective_to >= ?)
-    ORDER BY effective_from DESC 
-    LIMIT 1
-  `).get(milkType, targetDate, targetDate) as { rate_per_litre: number } | undefined;
+  const { data: row, error } = await supabase
+    .from('procurement_rates')
+    .select('rate_per_litre')
+    .eq('milk_type', milkType)
+    .eq('is_active', 1)
+    .lte('effective_from', targetDate)
+    .or(`effective_to.is.null,effective_to.gte.${targetDate}`)
+    .order('effective_from', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  throwIfSupabaseError(error, 'Failed querying procurement_rates');
 
   if (row && typeof row.rate_per_litre === 'number') {
     return row.rate_per_litre;
   }
 
-  // Fallback to system default rate setting or 80.0
-  const setting = db.prepare("SELECT value FROM system_settings WHERE key = 'default_rate'").get() as { value: string } | undefined;
+  const { data: setting, error: settingErr } = await supabase
+    .from('system_settings')
+    .select('value')
+    .eq('key', 'default_rate')
+    .maybeSingle();
+
+  throwIfSupabaseError(settingErr, 'Failed reading default_rate setting');
+
   if (setting && setting.value) {
     const parsed = parseFloat(setting.value);
     if (!isNaN(parsed) && parsed > 0) return parsed;
@@ -32,12 +41,19 @@ export function getApplicableRate(milkType: string, dateStr?: string): number {
   return 80.0;
 }
 
-export function getAllRates(): ProcurementRate[] {
-  const db = getDatabase();
-  return db.prepare('SELECT * FROM procurement_rates ORDER BY effective_from DESC, id DESC').all() as unknown as ProcurementRate[];
+export async function getAllRates(): Promise<ProcurementRate[]> {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from('procurement_rates')
+    .select('*')
+    .order('effective_from', { ascending: false })
+    .order('id', { ascending: false });
+
+  throwIfSupabaseError(error, 'Failed listing procurement_rates');
+  return (data ?? []) as ProcurementRate[];
 }
 
-export function setProcurementRate(params: {
+export async function setProcurementRate(params: {
   milkType: MilkType;
   ratePerLitre: number;
   effectiveFrom: string;
@@ -45,52 +61,55 @@ export function setProcurementRate(params: {
   changedBy: string;
   actorRole: string;
   reason: string;
-}): ProcurementRate {
+}): Promise<ProcurementRate> {
   if (params.ratePerLitre <= 0) {
     throw new Error('Rate per litre must be a positive number greater than 0.');
   }
 
-  const db = getDatabase();
+  const supabase = getSupabaseClient();
   const now = new Date().toISOString();
 
-  // Deactivate or adjust previous active rate for this milkType if needed
-  db.prepare(`
-    UPDATE procurement_rates 
-    SET effective_to = ?, is_active = 0 
-    WHERE milk_type = ? AND is_active = 1 AND effective_to IS NULL AND effective_from < ?
-  `).run(params.effectiveFrom, params.milkType, params.effectiveFrom);
+  // Deactivate previous open-ended active rate for this milkType before effectiveFrom
+  const { error: updateErr } = await supabase
+    .from('procurement_rates')
+    .update({ effective_to: params.effectiveFrom, is_active: 0 })
+    .eq('milk_type', params.milkType)
+    .eq('is_active', 1)
+    .is('effective_to', null)
+    .lt('effective_from', params.effectiveFrom);
 
-  const insert = db.prepare(`
-    INSERT INTO procurement_rates (milk_type, rate_per_litre, effective_from, effective_to, is_active, changed_by, reason, created_at)
-    VALUES (?, ?, ?, ?, 1, ?, ?, ?)
-  `);
+  throwIfSupabaseError(updateErr, 'Failed deactivating prior procurement rate');
 
-  const result = insert.run(
-    params.milkType,
-    params.ratePerLitre,
-    params.effectiveFrom,
-    params.effectiveTo || null,
-    params.changedBy,
-    params.reason,
-    now
-  );
+  const { data: created, error: insertErr } = await supabase
+    .from('procurement_rates')
+    .insert({
+      milk_type: params.milkType,
+      rate_per_litre: params.ratePerLitre,
+      effective_from: params.effectiveFrom,
+      effective_to: params.effectiveTo || null,
+      is_active: 1,
+      changed_by: params.changedBy,
+      reason: params.reason,
+      created_at: now,
+    })
+    .select('*')
+    .single();
 
-  const newId = Number(result.lastInsertRowid);
-  const created = db.prepare('SELECT * FROM procurement_rates WHERE id = ?').get(newId) as unknown as ProcurementRate;
+  throwIfSupabaseError(insertErr, 'Failed creating procurement rate');
 
-  recordAuditLog({
+  await recordAuditLog({
     action: 'RATE_UPDATED',
     actorUsername: params.changedBy,
     actorRole: params.actorRole,
     targetType: 'procurement_rates',
-    targetId: String(newId),
+    targetId: String(created.id),
     details: {
       milkType: params.milkType,
       newRate: params.ratePerLitre,
       effectiveFrom: params.effectiveFrom,
-      reason: params.reason
-    }
+      reason: params.reason,
+    },
   });
 
-  return created;
+  return created as ProcurementRate;
 }

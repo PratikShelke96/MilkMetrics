@@ -1,14 +1,25 @@
-import { getDatabase } from '../db.js';
+import crypto from 'node:crypto';
+import { getSupabaseClient, throwIfSupabaseError } from '../supabase.js';
 import type { MilkCollection, QualityTest, ShiftType, MilkType, CollectionStatus } from '../types.js';
 import { getApplicableRate } from './rateService.js';
 import { recordAuditLog } from './auditService.js';
 import { predictMilkQuality } from './mlService.js';
 
-export function generateNextCollectionId(): string {
-  const db = getDatabase();
+export async function generateNextCollectionId(): Promise<string> {
+  const supabase = getSupabaseClient();
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const prefix = `COL-${dateStr}-`;
-  const row = db.prepare(`SELECT collection_id FROM collections WHERE collection_id LIKE ? ORDER BY id DESC LIMIT 1`).get(`${prefix}%`) as { collection_id: string } | undefined;
+
+  const { data: row, error } = await supabase
+    .from('collections')
+    .select('collection_id')
+    .like('collection_id', `${prefix}%`)
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  throwIfSupabaseError(error, 'Failed generating next collection ID');
+
   if (!row || !row.collection_id) {
     return `${prefix}0001`;
   }
@@ -17,7 +28,18 @@ export function generateNextCollectionId(): string {
   return `${prefix}${String(seq).padStart(4, '0')}`;
 }
 
-export function listCollections(filters: {
+function mapCollectionRow(row: any): MilkCollection & { farmer_name: string; quality_test?: QualityTest | null } {
+  const { farmers, quality_tests, ...col } = row;
+  const farmerName = Array.isArray(farmers) ? farmers[0]?.full_name : farmers?.full_name;
+  const qTest = Array.isArray(quality_tests) ? quality_tests[0] ?? null : quality_tests ?? null;
+  return {
+    ...(col as MilkCollection),
+    farmer_name: farmerName || '',
+    quality_test: qTest,
+  };
+}
+
+export async function listCollections(filters: {
   farmerId?: string;
   status?: string;
   shift?: string;
@@ -26,94 +48,73 @@ export function listCollections(filters: {
   endDate?: string;
   page?: number;
   limit?: number;
-} = {}): { collections: (MilkCollection & { farmer_name: string; quality_test?: QualityTest | null })[]; total: number; page: number; limit: number } {
-  const db = getDatabase();
+} = {}): Promise<{
+  collections: (MilkCollection & { farmer_name: string; quality_test?: QualityTest | null })[];
+  total: number;
+  page: number;
+  limit: number;
+}> {
+  const supabase = getSupabaseClient();
   const page = Math.max(1, filters.page || 1);
   const limit = Math.max(1, Math.min(100, filters.limit || 20));
   const offset = (page - 1) * limit;
 
-  const conditions: string[] = [];
-  const params: any[] = [];
+  let query = supabase
+    .from('collections')
+    .select('*, farmers!inner(full_name), quality_tests(*)', { count: 'exact' });
 
   if (filters.farmerId) {
-    conditions.push('c.farmer_id = ?');
-    params.push(filters.farmerId);
+    query = query.eq('farmer_id', filters.farmerId);
   }
-
   if (filters.status) {
-    conditions.push('c.quality_status = ?');
-    params.push(filters.status);
+    query = query.eq('quality_status', filters.status);
   }
-
   if (filters.shift) {
-    conditions.push('c.shift = ?');
-    params.push(filters.shift);
+    query = query.eq('shift', filters.shift);
   }
-
   if (filters.milkType) {
-    conditions.push('c.milk_type = ?');
-    params.push(filters.milkType);
+    query = query.eq('milk_type', filters.milkType);
   }
-
   if (filters.startDate) {
-    conditions.push('c.collection_date >= ?');
-    params.push(filters.startDate);
+    query = query.gte('collection_date', filters.startDate);
   }
-
   if (filters.endDate) {
-    conditions.push('c.collection_date <= ?');
-    params.push(filters.endDate);
+    query = query.lte('collection_date', filters.endDate);
   }
 
-  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const { data: rows, count, error } = await query
+    .order('collection_date', { ascending: false })
+    .order('collection_time', { ascending: false })
+    .order('id', { ascending: false })
+    .range(offset, offset + limit - 1);
 
-  const countRow = db.prepare(`SELECT COUNT(*) as count FROM collections c ${whereClause}`).get(...params) as { count: number };
-  const total = countRow.count;
+  throwIfSupabaseError(error, 'Failed listing collections');
 
-  const rows = db.prepare(`
-    SELECT c.*, f.full_name as farmer_name
-    FROM collections c
-    JOIN farmers f ON c.farmer_id = f.farmer_id
-    ${whereClause}
-    ORDER BY c.collection_date DESC, c.collection_time DESC, c.id DESC
-    LIMIT ? OFFSET ?
-  `).all(...params, limit, offset) as unknown as (MilkCollection & { farmer_name: string })[];
-
-  const enriched = rows.map((col) => {
-    const qTest = db.prepare('SELECT * FROM quality_tests WHERE collection_id = ?').get(col.collection_id) as unknown as QualityTest | undefined;
-    return {
-      ...col,
-      quality_test: qTest || null,
-    };
-  });
-
+  const collections = (rows ?? []).map(mapCollectionRow);
   return {
-    collections: enriched,
-    total,
+    collections,
+    total: count ?? collections.length,
     page,
     limit,
   };
 }
 
-export function getCollectionById(collectionId: string): (MilkCollection & { farmer_name: string; quality_test?: QualityTest | null }) | null {
-  const db = getDatabase();
-  const col = db.prepare(`
-    SELECT c.*, f.full_name as farmer_name
-    FROM collections c
-    JOIN farmers f ON c.farmer_id = f.farmer_id
-    WHERE c.collection_id = ?
-  `).get(collectionId) as unknown as (MilkCollection & { farmer_name: string }) | undefined;
+export async function getCollectionById(
+  collectionId: string
+): Promise<(MilkCollection & { farmer_name: string; quality_test?: QualityTest | null }) | null> {
+  const supabase = getSupabaseClient();
+  const { data: row, error } = await supabase
+    .from('collections')
+    .select('*, farmers!inner(full_name), quality_tests(*)')
+    .eq('collection_id', collectionId)
+    .maybeSingle();
 
-  if (!col) return null;
-
-  const qTest = db.prepare('SELECT * FROM quality_tests WHERE collection_id = ?').get(collectionId) as unknown as QualityTest | undefined;
-  return {
-    ...col,
-    quality_test: qTest || null,
-  };
+  throwIfSupabaseError(error, 'Failed fetching collection');
+  if (!row) return null;
+  return mapCollectionRow(row);
 }
 
-export function createCollection(params: {
+export async function createCollection(params: {
   farmerId: string;
   collectionDate?: string;
   collectionTime?: string;
@@ -134,11 +135,17 @@ export function createCollection(params: {
     colour?: string;
     decision?: CollectionStatus;
   };
-}): MilkCollection & { farmer_name: string; quality_test?: QualityTest | null } {
-  const db = getDatabase();
+}): Promise<MilkCollection & { farmer_name: string; quality_test?: QualityTest | null }> {
+  const supabase = getSupabaseClient();
 
-  // 1. Validate farmer
-  const farmer = db.prepare('SELECT * FROM farmers WHERE farmer_id = ?').get(params.farmerId) as { farmer_id: string; full_name: string; is_active: number } | undefined;
+  const { data: farmer, error: farmerErr } = await supabase
+    .from('farmers')
+    .select('farmer_id, full_name, is_active')
+    .eq('farmer_id', params.farmerId)
+    .maybeSingle();
+
+  throwIfSupabaseError(farmerErr, 'Failed validating farmer');
+
   if (!farmer) {
     throw new Error(`Farmer '${params.farmerId}' not found.`);
   }
@@ -146,8 +153,7 @@ export function createCollection(params: {
     throw new Error(`Farmer '${farmer.full_name}' is currently inactive. Inactive farmers cannot submit milk collections.`);
   }
 
-  // 2. Validate quantity
-  if (typeof params.measuredQuantity !== 'number' || params.measuredQuantity <= 0) {
+  if (typeof params.measuredQuantity !== 'number' || isNaN(params.measuredQuantity) || params.measuredQuantity <= 0) {
     throw new Error('Quantity must be a positive number greater than 0.');
   }
   if (params.measuredQuantity > 2000) {
@@ -158,11 +164,9 @@ export function createCollection(params: {
   const colDate = params.collectionDate || now.toISOString().split('T')[0];
   const colTime = params.collectionTime || now.toTimeString().split(' ')[0];
 
-  // 3. Snapshot applicable rate
-  const rate = getApplicableRate(params.milkType, colDate);
-  const collectionId = generateNextCollectionId();
+  const rate = await getApplicableRate(params.milkType, colDate);
+  const collectionId = await generateNextCollectionId();
 
-  // Initial calculation
   let qualityStatus: CollectionStatus = 'pending';
   let acceptedQty = 0;
   let rejectedQty = 0;
@@ -183,35 +187,29 @@ export function createCollection(params: {
 
   const createdAt = now.toISOString();
 
-  // Insert collection
-  db.prepare(`
-    INSERT INTO collections (
-      collection_id, farmer_id, collection_date, collection_time, shift, milk_type,
-      measured_quantity, accepted_quantity, rejected_quantity, applied_rate,
-      gross_payable, quality_status, operator_username, notes, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    collectionId,
-    params.farmerId,
-    colDate,
-    colTime,
-    params.shift,
-    params.milkType,
-    params.measuredQuantity,
-    acceptedQty,
-    rejectedQty,
-    rate,
-    grossPayable,
-    qualityStatus,
-    params.operatorUsername,
-    params.notes || null,
-    createdAt,
-    createdAt
-  );
+  const { error: insertErr } = await supabase.from('collections').insert({
+    collection_id: collectionId,
+    farmer_id: params.farmerId,
+    collection_date: colDate,
+    collection_time: colTime,
+    shift: params.shift,
+    milk_type: params.milkType,
+    measured_quantity: params.measuredQuantity,
+    accepted_quantity: acceptedQty,
+    rejected_quantity: rejectedQty,
+    applied_rate: rate,
+    gross_payable: grossPayable,
+    quality_status: qualityStatus,
+    operator_username: params.operatorUsername,
+    notes: params.notes || null,
+    created_at: createdAt,
+    updated_at: createdAt,
+  });
 
-  // If quality test provided, save it
+  throwIfSupabaseError(insertErr, 'Failed inserting collection');
+
   if (params.autoQuality) {
-    saveQualityTest({
+    await saveQualityTest({
       collectionId,
       ph: params.autoQuality.ph,
       temperature: params.autoQuality.temperature,
@@ -225,14 +223,11 @@ export function createCollection(params: {
       testerUsername: params.operatorUsername,
       actorRole: params.operatorRole,
     });
+  } else if (qualityStatus === 'accepted' && acceptedQty > 0) {
+    await createBatchFromAcceptedCollection(collectionId, params.milkType, acceptedQty, params.operatorUsername);
   }
 
-  // If accepted, add to inventory batch atomically
-  if (qualityStatus === 'accepted' && acceptedQty > 0) {
-    createBatchFromAcceptedCollection(collectionId, params.milkType, acceptedQty, params.operatorUsername);
-  }
-
-  recordAuditLog({
+  await recordAuditLog({
     action: 'COLLECTION_RECORDED',
     actorUsername: params.operatorUsername,
     actorRole: params.operatorRole,
@@ -246,13 +241,13 @@ export function createCollection(params: {
       rate,
       qualityStatus,
       grossPayable,
-    }
+    },
   });
 
-  return getCollectionById(collectionId)!;
+  return (await getCollectionById(collectionId))!;
 }
 
-export function saveQualityTest(params: {
+export async function saveQualityTest(params: {
   collectionId: string;
   ph?: number | null;
   temperature?: number | null;
@@ -266,14 +261,20 @@ export function saveQualityTest(params: {
   rejectionReason?: string | null;
   testerUsername: string;
   actorRole: string;
-}): QualityTest {
-  const db = getDatabase();
-  const collection = db.prepare('SELECT * FROM collections WHERE collection_id = ?').get(params.collectionId) as unknown as MilkCollection | undefined;
+}): Promise<QualityTest> {
+  const supabase = getSupabaseClient();
+
+  const { data: collection, error: colErr } = await supabase
+    .from('collections')
+    .select('*')
+    .eq('collection_id', params.collectionId)
+    .maybeSingle();
+
+  throwIfSupabaseError(colErr, 'Failed fetching collection for quality test');
   if (!collection) {
     throw new Error(`Collection '${params.collectionId}' not found.`);
   }
 
-  // Run ML advisory check
   const mlResult = predictMilkQuality({
     milkType: collection.milk_type,
     ph: params.ph,
@@ -288,99 +289,82 @@ export function saveQualityTest(params: {
 
   const now = new Date().toISOString();
 
-  // Upsert into quality_tests
-  const existingTest = db.prepare('SELECT id FROM quality_tests WHERE collection_id = ?').get(params.collectionId) as { id: number } | undefined;
+  const { data: savedTest, error: upsertErr } = await supabase
+    .from('quality_tests')
+    .upsert(
+      {
+        collection_id: params.collectionId,
+        ph: params.ph ?? null,
+        temperature: params.temperature ?? null,
+        fat_percentage: params.fatPercentage ?? null,
+        snf: params.snf ?? null,
+        taste_result: params.tasteResult ?? null,
+        odour_result: params.odourResult ?? null,
+        turbidity: params.turbidity ?? null,
+        colour: params.colour ?? null,
+        prediction_output: mlResult.prediction,
+        prediction_confidence: mlResult.confidence,
+        decision: params.decision,
+        rejection_reason: params.rejectionReason ?? null,
+        tester_username: params.testerUsername,
+        tested_at: now,
+        created_at: now,
+      },
+      { onConflict: 'collection_id' }
+    )
+    .select('*')
+    .single();
 
-  if (existingTest) {
-    db.prepare(`
-      UPDATE quality_tests SET
-        ph = ?, temperature = ?, fat_percentage = ?, snf = ?,
-        taste_result = ?, odour_result = ?, turbidity = ?, colour = ?,
-        prediction_output = ?, prediction_confidence = ?,
-        decision = ?, rejection_reason = ?, tester_username = ?, tested_at = ?
-      WHERE collection_id = ?
-    `).run(
-      params.ph ?? null,
-      params.temperature ?? null,
-      params.fatPercentage ?? null,
-      params.snf ?? null,
-      params.tasteResult ?? null,
-      params.odourResult ?? null,
-      params.turbidity ?? null,
-      params.colour ?? null,
-      mlResult.prediction,
-      mlResult.confidence,
-      params.decision,
-      params.rejectionReason ?? null,
-      params.testerUsername,
-      now,
-      params.collectionId
-    );
-  } else {
-    db.prepare(`
-      INSERT INTO quality_tests (
-        collection_id, ph, temperature, fat_percentage, snf, taste_result, odour_result,
-        turbidity, colour, prediction_output, prediction_confidence, decision, rejection_reason,
-        tester_username, tested_at, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      params.collectionId,
-      params.ph ?? null,
-      params.temperature ?? null,
-      params.fatPercentage ?? null,
-      params.snf ?? null,
-      params.tasteResult ?? null,
-      params.odourResult ?? null,
-      params.turbidity ?? null,
-      params.colour ?? null,
-      mlResult.prediction,
-      mlResult.confidence,
-      params.decision,
-      params.rejectionReason ?? null,
-      params.testerUsername,
-      now,
-      now
-    );
-  }
+  throwIfSupabaseError(upsertErr, 'Failed saving quality test');
 
-  // Update collection status & recalculate payable
   let acceptedQty = 0;
   let rejectedQty = 0;
   let grossPayable = 0;
 
   if (params.decision === 'accepted') {
-    acceptedQty = collection.measured_quantity;
+    acceptedQty = Number(collection.measured_quantity);
     rejectedQty = 0;
-    grossPayable = Math.round(acceptedQty * collection.applied_rate * 100) / 100;
+    grossPayable = Math.round(acceptedQty * Number(collection.applied_rate) * 100) / 100;
   } else if (params.decision === 'rejected') {
     acceptedQty = 0;
-    rejectedQty = collection.measured_quantity;
-    grossPayable = 0;
-  } else if (params.decision === 'pending') {
-    acceptedQty = 0;
-    rejectedQty = 0;
+    rejectedQty = Number(collection.measured_quantity);
     grossPayable = 0;
   }
 
-  db.prepare(`
-    UPDATE collections SET
-      accepted_quantity = ?,
-      rejected_quantity = ?,
-      gross_payable = ?,
-      quality_status = ?,
-      updated_at = ?
-    WHERE collection_id = ?
-  `).run(acceptedQty, rejectedQty, grossPayable, params.decision, now, params.collectionId);
+  const { error: updateColErr } = await supabase
+    .from('collections')
+    .update({
+      accepted_quantity: acceptedQty,
+      rejected_quantity: rejectedQty,
+      gross_payable: grossPayable,
+      quality_status: params.decision,
+      updated_at: now,
+    })
+    .eq('collection_id', params.collectionId);
 
-  // If newly accepted, create or ensure inventory batch exists
+  throwIfSupabaseError(updateColErr, 'Failed updating collection quality decision');
+
   if (params.decision === 'accepted' && acceptedQty > 0) {
-    const existingBatch = db.prepare('SELECT id FROM inventory_batches WHERE source_collection_id = ?').get(params.collectionId);
+    const { data: existingBatch, error: batchCheckErr } = await supabase
+      .from('inventory_batches')
+      .select('id')
+      .eq('source_collection_id', params.collectionId)
+      .limit(1)
+      .maybeSingle();
+
+    throwIfSupabaseError(batchCheckErr, 'Failed checking existing batch');
+
     if (!existingBatch) {
-      createBatchFromAcceptedCollection(params.collectionId, collection.milk_type, acceptedQty, params.testerUsername);
+      await createBatchFromAcceptedCollection(
+        params.collectionId,
+        collection.milk_type,
+        acceptedQty,
+        params.testerUsername
+      );
     }
   }
 
-  recordAuditLog({
+  await recordAuditLog({
     action: 'QUALITY_DECISION_RECORDED',
     actorUsername: params.testerUsername,
     actorRole: params.actorRole,
@@ -391,33 +375,58 @@ export function saveQualityTest(params: {
       ph: params.ph,
       fat: params.fatPercentage,
       mlPrediction: mlResult.prediction,
-      rejectionReason: params.rejectionReason
-    }
+      rejectionReason: params.rejectionReason,
+    },
   });
 
-  return db.prepare('SELECT * FROM quality_tests WHERE collection_id = ?').get(params.collectionId) as unknown as QualityTest;
+  return savedTest as QualityTest;
 }
 
-function createBatchFromAcceptedCollection(collectionId: string, milkType: MilkType, quantity: number, username: string): void {
-  const db = getDatabase();
+async function createBatchFromAcceptedCollection(
+  collectionId: string,
+  milkType: MilkType,
+  quantity: number,
+  username: string
+): Promise<void> {
+  const supabase = getSupabaseClient();
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const prefix = `BAT-${dateStr}-`;
-  const countRow = db.prepare(`SELECT COUNT(*) as count FROM inventory_batches WHERE batch_id LIKE ?`).get(`${prefix}%`) as { count: number };
-  const batchId = `${prefix}${String(countRow.count + 1).padStart(4, '0')}`;
+
+  const { count, error: countErr } = await supabase
+    .from('inventory_batches')
+    .select('*', { count: 'exact', head: true })
+    .like('batch_id', `${prefix}%`);
+
+  throwIfSupabaseError(countErr, 'Failed generating batch ID');
+
+  const batchId = `${prefix}${String((count ?? 0) + 1).padStart(4, '0')}`;
   const now = new Date().toISOString();
 
-  // Create batch
-  db.prepare(`
-    INSERT INTO inventory_batches (
-      batch_id, milk_type, initial_quantity, available_quantity, status, storage_location, source_collection_id, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, 'active', 'Cold Storage Silo #1', ?, ?, ?)
-  `).run(batchId, milkType, quantity, quantity, collectionId, now, now);
+  const { error: batchErr } = await supabase.from('inventory_batches').insert({
+    batch_id: batchId,
+    milk_type: milkType,
+    initial_quantity: quantity,
+    available_quantity: quantity,
+    status: 'active',
+    storage_location: 'Cold Storage Silo #1',
+    source_collection_id: collectionId,
+    created_at: now,
+    updated_at: now,
+  });
 
-  // Record movement
-  const movId = `MOV-${dateStr}-${Date.now().toString().slice(-4)}`;
-  db.prepare(`
-    INSERT INTO inventory_movements (
-      movement_id, batch_id, movement_type, quantity, reference_id, reason, recorded_by, created_at
-    ) VALUES (?, ?, 'inward_collection', ?, ?, 'Accepted milk procurement collection', ?, ?)
-  `).run(movId, batchId, quantity, collectionId, username, now);
+  throwIfSupabaseError(batchErr, 'Failed creating inventory batch');
+
+  const movId = `MOV-${dateStr}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+  const { error: movErr } = await supabase.from('inventory_movements').insert({
+    movement_id: movId,
+    batch_id: batchId,
+    movement_type: 'inward_collection',
+    quantity,
+    reference_id: collectionId,
+    reason: 'Accepted milk procurement collection',
+    recorded_by: username,
+    created_at: now,
+  });
+
+  throwIfSupabaseError(movErr, 'Failed recording inward inventory movement');
 }

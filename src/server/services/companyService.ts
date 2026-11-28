@@ -1,11 +1,18 @@
-import { getDatabase } from '../db.js';
+import crypto from 'node:crypto';
+import { getSupabaseClient, throwIfSupabaseError } from '../supabase.js';
 import type { Company, CompanyOrder, CompanyDelivery, CompanyInvoice, CompanyReceipt, MilkType } from '../types.js';
-import { deductBatchInventory } from './inventoryService.js';
 import { recordAuditLog } from './auditService.js';
 
-export function generateNextCompanyId(): string {
-  const db = getDatabase();
-  const row = db.prepare('SELECT company_id FROM companies ORDER BY id DESC LIMIT 1').get() as { company_id: string } | undefined;
+export async function generateNextCompanyId(): Promise<string> {
+  const supabase = getSupabaseClient();
+  const { data: row, error } = await supabase
+    .from('companies')
+    .select('company_id')
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  throwIfSupabaseError(error, 'Failed generating company ID');
   if (!row || !row.company_id) {
     return 'CMP-00001';
   }
@@ -17,47 +24,79 @@ export function generateNextCompanyId(): string {
   return `CMP-${Date.now().toString().slice(-5)}`;
 }
 
-export function generateNextOrderId(): string {
-  const db = getDatabase();
+export async function generateNextOrderId(): Promise<string> {
+  const supabase = getSupabaseClient();
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const prefix = `ORD-${dateStr}-`;
-  const row = db.prepare(`SELECT order_id FROM company_orders WHERE order_id LIKE ? ORDER BY id DESC LIMIT 1`).get(`${prefix}%`) as { order_id: string } | undefined;
+  const { data: row, error } = await supabase
+    .from('company_orders')
+    .select('order_id')
+    .like('order_id', `${prefix}%`)
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  throwIfSupabaseError(error, 'Failed generating order ID');
   if (!row || !row.order_id) return `${prefix}0001`;
   const seq = parseInt(row.order_id.split('-')[2] || '0', 10) + 1;
   return `${prefix}${String(seq).padStart(4, '0')}`;
 }
 
-export function generateNextDeliveryId(): string {
-  const db = getDatabase();
+export async function generateNextDeliveryId(): Promise<string> {
+  const supabase = getSupabaseClient();
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const prefix = `DEL-${dateStr}-`;
-  const row = db.prepare(`SELECT delivery_id FROM company_deliveries WHERE delivery_id LIKE ? ORDER BY id DESC LIMIT 1`).get(`${prefix}%`) as { delivery_id: string } | undefined;
+  const { data: row, error } = await supabase
+    .from('company_deliveries')
+    .select('delivery_id')
+    .like('delivery_id', `${prefix}%`)
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  throwIfSupabaseError(error, 'Failed generating delivery ID');
   if (!row || !row.delivery_id) return `${prefix}0001`;
   const seq = parseInt(row.delivery_id.split('-')[2] || '0', 10) + 1;
   return `${prefix}${String(seq).padStart(4, '0')}`;
 }
 
-export function generateNextInvoiceNumber(): string {
-  const db = getDatabase();
+export async function generateNextInvoiceNumber(): Promise<string> {
+  const supabase = getSupabaseClient();
   const year = new Date().getFullYear();
   const prefix = `INV-${year}-`;
-  const row = db.prepare(`SELECT invoice_number FROM company_invoices WHERE invoice_number LIKE ? ORDER BY id DESC LIMIT 1`).get(`${prefix}%`) as { invoice_number: string } | undefined;
+  const { data: row, error } = await supabase
+    .from('company_invoices')
+    .select('invoice_number')
+    .like('invoice_number', `${prefix}%`)
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  throwIfSupabaseError(error, 'Failed generating invoice number');
   if (!row || !row.invoice_number) return `${prefix}0001`;
   const seq = parseInt(row.invoice_number.split('-')[2] || '0', 10) + 1;
   return `${prefix}${String(seq).padStart(4, '0')}`;
 }
 
-export function generateNextReceiptId(): string {
-  const db = getDatabase();
+export async function generateNextReceiptId(): Promise<string> {
+  const supabase = getSupabaseClient();
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const prefix = `REC-${dateStr}-`;
-  const row = db.prepare(`SELECT receipt_id FROM company_receipts WHERE receipt_id LIKE ? ORDER BY id DESC LIMIT 1`).get(`${prefix}%`) as { receipt_id: string } | undefined;
+  const { data: row, error } = await supabase
+    .from('company_receipts')
+    .select('receipt_id')
+    .like('receipt_id', `${prefix}%`)
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  throwIfSupabaseError(error, 'Failed generating receipt ID');
   if (!row || !row.receipt_id) return `${prefix}0001`;
   const seq = parseInt(row.receipt_id.split('-')[2] || '0', 10) + 1;
   return `${prefix}${String(seq).padStart(4, '0')}`;
 }
 
-export function listCompanies(): (Company & {
+type CompanySummaryFields = {
   total_invoiced: number;
   total_received: number;
   outstanding_receivables: number;
@@ -66,42 +105,106 @@ export function listCompanies(): (Company & {
   total_ordered_litres: number;
   total_delivered_litres: number;
   pending_litres: number;
-})[] {
-  const db = getDatabase();
-  const companies = db.prepare('SELECT * FROM companies ORDER BY id DESC').all() as unknown as Company[];
+};
 
-  return companies.map((comp) => {
-    const summary = getCompanyFinancialSummary(comp.company_id);
+export async function listCompanies(): Promise<(Company & CompanySummaryFields)[]> {
+  const supabase = getSupabaseClient();
+
+  const [
+    { data: companies, error: compErr },
+    { data: invoices, error: invErr },
+    { data: deliveries, error: delErr },
+    { data: orders, error: ordErr },
+  ] = await Promise.all([
+    supabase.from('companies').select('*').order('id', { ascending: false }),
+    supabase.from('company_invoices').select('company_id, total_amount, amount_received, status').neq('status', 'cancelled'),
+    supabase.from('company_deliveries').select('company_id, delivered_quantity, status').eq('status', 'delivered'),
+    supabase.from('company_orders').select('company_id, ordered_quantity, delivered_quantity, status').neq('status', 'cancelled'),
+  ]);
+
+  throwIfSupabaseError(compErr, 'Failed listing companies');
+  throwIfSupabaseError(invErr, 'Failed aggregating company invoices');
+  throwIfSupabaseError(delErr, 'Failed aggregating company deliveries');
+  throwIfSupabaseError(ordErr, 'Failed aggregating company orders');
+
+  const invMap = new Map<string, { invoiced: number; received: number }>();
+  for (const inv of invoices ?? []) {
+    const entry = invMap.get(inv.company_id) || { invoiced: 0, received: 0 };
+    entry.invoiced += Number(inv.total_amount || 0);
+    entry.received += Number(inv.amount_received || 0);
+    invMap.set(inv.company_id, entry);
+  }
+
+  const delMap = new Map<string, number>();
+  for (const d of deliveries ?? []) {
+    delMap.set(d.company_id, (delMap.get(d.company_id) || 0) + Number(d.delivered_quantity || 0));
+  }
+
+  const ordMap = new Map<
+    string,
+    { count: number; pendingCount: number; ordered: number; delivered: number; pendingQty: number }
+  >();
+  for (const o of orders ?? []) {
+    const entry = ordMap.get(o.company_id) || {
+      count: 0,
+      pendingCount: 0,
+      ordered: 0,
+      delivered: 0,
+      pendingQty: 0,
+    };
+    const ordQty = Number(o.ordered_quantity || 0);
+    const delQty = Number(o.delivered_quantity || 0);
+    entry.count += 1;
+    entry.ordered += ordQty;
+    entry.delivered += delQty;
+    if (o.status === 'pending' || o.status === 'partially_delivered') {
+      entry.pendingCount += 1;
+      entry.pendingQty += Math.max(0, ordQty - delQty);
+    }
+    ordMap.set(o.company_id, entry);
+  }
+
+  return ((companies ?? []) as Company[]).map((comp) => {
+    const inv = invMap.get(comp.company_id) || { invoiced: 0, received: 0 };
+    const totalInvoiced = Math.round(inv.invoiced * 100) / 100;
+    const totalReceived = Math.round(inv.received * 100) / 100;
+    const ord = ordMap.get(comp.company_id) || {
+      count: 0,
+      pendingCount: 0,
+      ordered: 0,
+      delivered: 0,
+      pendingQty: 0,
+    };
+    const deliveredFromDel = delMap.get(comp.company_id) || 0;
+
     return {
       ...comp,
-      total_invoiced: summary.totalInvoiced,
-      total_received: summary.totalReceived,
-      outstanding_receivables: summary.outstandingReceivables,
-      total_orders_count: summary.totalOrdersCount,
-      pending_orders_count: summary.pendingOrdersCount,
-      total_ordered_litres: summary.totalOrderedLitres,
-      total_delivered_litres: summary.totalDeliveredLitres,
-      pending_litres: summary.pendingLitres,
+      total_invoiced: totalInvoiced,
+      total_received: totalReceived,
+      outstanding_receivables: Math.max(0, Math.round((totalInvoiced - totalReceived) * 100) / 100),
+      total_orders_count: ord.count,
+      pending_orders_count: ord.pendingCount,
+      total_ordered_litres: Math.round(ord.ordered * 100) / 100,
+      total_delivered_litres: Math.round((deliveredFromDel || ord.delivered) * 100) / 100,
+      pending_litres: Math.round(ord.pendingQty * 100) / 100,
     };
   });
 }
 
-export function getCompanyById(companyId: string): (Company & {
-  total_invoiced: number;
-  total_received: number;
-  outstanding_receivables: number;
-  total_orders_count: number;
-  pending_orders_count: number;
-  total_ordered_litres: number;
-  total_delivered_litres: number;
-  pending_litres: number;
-}) | null {
-  const db = getDatabase();
-  const company = db.prepare('SELECT * FROM companies WHERE company_id = ?').get(companyId) as unknown as Company | undefined;
+export async function getCompanyById(companyId: string): Promise<(Company & CompanySummaryFields) | null> {
+  const supabase = getSupabaseClient();
+  const { data: company, error } = await supabase
+    .from('companies')
+    .select('*')
+    .eq('company_id', companyId)
+    .maybeSingle();
+
+  throwIfSupabaseError(error, 'Failed fetching company');
   if (!company) return null;
-  const summary = getCompanyFinancialSummary(companyId);
+
+  const summary = await getCompanyFinancialSummary(companyId);
   return {
-    ...company,
+    ...(company as Company),
     total_invoiced: summary.totalInvoiced,
     total_received: summary.totalReceived,
     outstanding_receivables: summary.outstandingReceivables,
@@ -113,7 +216,7 @@ export function getCompanyById(companyId: string): (Company & {
   };
 }
 
-export function createCompany(params: {
+export async function createCompany(params: {
   companyName: string;
   contactPerson: string;
   phoneNumber: string;
@@ -126,7 +229,7 @@ export function createCompany(params: {
   notes?: string | null;
   actorUsername: string;
   actorRole: string;
-}): Company {
+}): Promise<Company> {
   if (!params.companyName || params.companyName.trim().length < 2) {
     throw new Error('Company name is required.');
   }
@@ -134,32 +237,30 @@ export function createCompany(params: {
     throw new Error('Contact phone number is required.');
   }
 
-  const db = getDatabase();
-  const companyId = generateNextCompanyId();
+  const supabase = getSupabaseClient();
+  const companyId = await generateNextCompanyId();
   const now = new Date().toISOString();
 
-  db.prepare(`
-    INSERT INTO companies (
-      company_id, company_name, contact_person, phone_number, email,
-      address, city, state, gstin, payment_terms, is_active, notes, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
-  `).run(
-    companyId,
-    params.companyName.trim(),
-    params.contactPerson.trim(),
-    params.phoneNumber.trim(),
-    params.email.trim(),
-    params.address.trim(),
-    params.city.trim(),
-    params.state.trim(),
-    params.gstin?.trim() || null,
-    params.paymentTerms || 'Net 15 Days',
-    params.notes?.trim() || null,
-    now,
-    now
-  );
+  const { error } = await supabase.from('companies').insert({
+    company_id: companyId,
+    company_name: params.companyName.trim(),
+    contact_person: params.contactPerson.trim(),
+    phone_number: params.phoneNumber.trim(),
+    email: params.email.trim(),
+    address: params.address.trim(),
+    city: params.city.trim(),
+    state: params.state.trim(),
+    gstin: params.gstin?.trim() || null,
+    payment_terms: params.paymentTerms || 'Net 15 Days',
+    is_active: 1,
+    notes: params.notes?.trim() || null,
+    created_at: now,
+    updated_at: now,
+  });
 
-  recordAuditLog({
+  throwIfSupabaseError(error, 'Failed creating company');
+
+  await recordAuditLog({
     action: 'COMPANY_CREATED',
     actorUsername: params.actorUsername,
     actorRole: params.actorRole,
@@ -167,18 +268,14 @@ export function createCompany(params: {
     targetId: companyId,
     details: {
       companyName: params.companyName,
-      city: params.city
-    }
+      city: params.city,
+    },
   });
 
-  return getCompanyById(companyId)!;
+  return (await getCompanyById(companyId))!;
 }
 
-/**
- * Creates a dispatch/delivery, atomically deducts stock from the specified batch,
- * updates order delivered quantity and status, and generates an invoice.
- */
-export function createDeliveryAndInvoice(params: {
+export async function createDeliveryAndInvoice(params: {
   orderId: string;
   batchId: string;
   deliveredQuantity: number;
@@ -187,121 +284,47 @@ export function createDeliveryAndInvoice(params: {
   dispatchNotes?: string | null;
   actorUsername: string;
   actorRole: string;
-}): { delivery: CompanyDelivery; invoice: CompanyInvoice } {
-  const db = getDatabase();
-
-  const order = db.prepare('SELECT * FROM company_orders WHERE order_id = ?').get(params.orderId) as unknown as CompanyOrder | undefined;
-  if (!order) {
-    throw new Error(`Order '${params.orderId}' not found.`);
-  }
-
-  if (params.deliveredQuantity <= 0) {
+}): Promise<{ delivery: CompanyDelivery; invoice: CompanyInvoice }> {
+  if (typeof params.deliveredQuantity !== 'number' || isNaN(params.deliveredQuantity) || params.deliveredQuantity <= 0) {
     throw new Error('Delivered quantity must be greater than 0.');
   }
 
-  const remainingOrderQty = Math.round((order.ordered_quantity - order.delivered_quantity) * 100) / 100;
-  if (params.deliveredQuantity > (remainingOrderQty + 0.001)) {
-    throw new Error(`Delivered quantity (${params.deliveredQuantity} L) exceeds remaining order requirement (${remainingOrderQty} L).`);
-  }
+  const supabase = getSupabaseClient();
+  const [deliveryId, invoiceNumber] = await Promise.all([
+    generateNextDeliveryId(),
+    generateNextInvoiceNumber(),
+  ]);
 
-  const deliveryId = generateNextDeliveryId();
-  const invoiceNumber = generateNextInvoiceNumber();
   const now = new Date().toISOString();
   const dDate = params.deliveryDate || now.split('T')[0];
-
-  // 1. Atomically deduct inventory from batch
-  deductBatchInventory({
-    batchId: params.batchId,
-    quantityToDeduct: params.deliveredQuantity,
-    referenceId: deliveryId,
-    actorUsername: params.actorUsername,
-    reason: `Dispatched to order ${params.orderId} (Delivery ${deliveryId})`,
-  });
-
-  // 2. Record delivery
-  const totalAmount = Math.round(params.deliveredQuantity * order.selling_rate * 100) / 100;
-
-  db.prepare(`
-    INSERT INTO company_deliveries (
-      delivery_id, order_id, company_id, batch_id, delivered_quantity,
-      selling_rate, total_amount, delivery_date, vehicle_number,
-      dispatch_notes, status, dispatched_by, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)
-  `).run(
-    deliveryId,
-    params.orderId,
-    order.company_id,
-    params.batchId,
-    params.deliveredQuantity,
-    order.selling_rate,
-    totalAmount,
-    dDate,
-    params.vehicleNumber || null,
-    params.dispatchNotes || null,
-    params.actorUsername,
-    now
-  );
-
-  // 3. Update order record
-  const newDelivered = Math.round((order.delivered_quantity + params.deliveredQuantity) * 100) / 100;
-  const newOrderStatus = newDelivered >= order.ordered_quantity ? 'completed' : 'partially_delivered';
-
-  db.prepare(`
-    UPDATE company_orders SET
-      delivered_quantity = ?,
-      status = ?
-    WHERE order_id = ?
-  `).run(newDelivered, newOrderStatus, params.orderId);
-
-  // 4. Generate invoice
-  // Default due date: 15 days from delivery
   const dueDateObj = new Date(dDate);
   dueDateObj.setDate(dueDateObj.getDate() + 15);
   const dueDate = dueDateObj.toISOString().split('T')[0];
+  const movId = `MOV-${now.slice(0, 10).replace(/-/g, '')}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
 
-  db.prepare(`
-    INSERT INTO company_invoices (
-      invoice_number, company_id, order_id, delivery_id, invoice_date,
-      due_date, milk_type, quantity, selling_rate, subtotal, tax_rate,
-      tax_amount, total_amount, amount_received, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.0, 0.0, ?, 0.0, 'unpaid', ?)
-  `).run(
-    invoiceNumber,
-    order.company_id,
-    params.orderId,
-    deliveryId,
-    dDate,
-    dueDate,
-    order.milk_type,
-    params.deliveredQuantity,
-    order.selling_rate,
-    totalAmount,
-    totalAmount,
-    now
-  );
-
-  recordAuditLog({
-    action: 'DELIVERY_AND_INVOICE_CREATED',
-    actorUsername: params.actorUsername,
-    actorRole: params.actorRole,
-    targetType: 'company_deliveries',
-    targetId: deliveryId,
-    details: {
-      orderId: params.orderId,
-      batchId: params.batchId,
-      deliveredQuantity: params.deliveredQuantity,
-      totalAmount,
-      invoiceNumber
-    }
+  const { data, error } = await supabase.rpc('dispatch_delivery_and_invoice', {
+    p_order_id: params.orderId,
+    p_batch_id: params.batchId,
+    p_delivered_quantity: params.deliveredQuantity,
+    p_delivery_id: deliveryId,
+    p_invoice_number: invoiceNumber,
+    p_movement_id: movId,
+    p_delivery_date: dDate,
+    p_due_date: dueDate,
+    p_vehicle_number: params.vehicleNumber || null,
+    p_dispatch_notes: params.dispatchNotes || null,
+    p_actor_username: params.actorUsername,
+    p_actor_role: params.actorRole,
   });
 
-  const delivery = db.prepare('SELECT * FROM company_deliveries WHERE delivery_id = ?').get(deliveryId) as unknown as CompanyDelivery;
-  const invoice = db.prepare('SELECT * FROM company_invoices WHERE invoice_number = ?').get(invoiceNumber) as unknown as CompanyInvoice;
+  if (error) {
+    throw new Error(error.message);
+  }
 
-  return { delivery, invoice };
+  return data as { delivery: CompanyDelivery; invoice: CompanyInvoice };
 }
 
-export function createCompanyOrder(params: {
+export async function createCompanyOrder(params: {
   companyId: string;
   milkType: MilkType;
   orderedQuantity: number;
@@ -314,44 +337,51 @@ export function createCompanyOrder(params: {
   dispatchNotes?: string;
   actorUsername: string;
   actorRole: string;
-}): CompanyOrder & {
-  order: CompanyOrder;
-  delivery?: CompanyDelivery;
-  invoice?: CompanyInvoice;
-} {
-  if (params.orderedQuantity <= 0) {
+}): Promise<
+  CompanyOrder & {
+    order: CompanyOrder;
+    delivery?: CompanyDelivery;
+    invoice?: CompanyInvoice;
+  }
+> {
+  if (typeof params.orderedQuantity !== 'number' || isNaN(params.orderedQuantity) || params.orderedQuantity <= 0) {
     throw new Error('Ordered quantity must be greater than 0.');
   }
-  if (params.sellingRate <= 0) {
+  if (typeof params.sellingRate !== 'number' || isNaN(params.sellingRate) || params.sellingRate <= 0) {
     throw new Error('Selling rate must be greater than 0.');
   }
 
-  const db = getDatabase();
-  const company = db.prepare('SELECT company_id, company_name FROM companies WHERE company_id = ?').get(params.companyId);
+  const supabase = getSupabaseClient();
+  const { data: company, error: compErr } = await supabase
+    .from('companies')
+    .select('company_id, company_name')
+    .eq('company_id', params.companyId)
+    .maybeSingle();
+
+  throwIfSupabaseError(compErr, 'Failed checking company');
   if (!company) throw new Error(`Company '${params.companyId}' not found.`);
 
-  const orderId = generateNextOrderId();
+  const orderId = await generateNextOrderId();
   const now = new Date().toISOString();
   const oDate = params.orderDate || now.split('T')[0];
   const eDate = params.expectedDeliveryDate || oDate;
 
-  db.prepare(`
-    INSERT INTO company_orders (
-      order_id, company_id, milk_type, ordered_quantity, selling_rate,
-      order_date, expected_delivery_date, delivered_quantity, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0.0, 'pending', ?)
-  `).run(
-    orderId,
-    params.companyId,
-    params.milkType,
-    params.orderedQuantity,
-    params.sellingRate,
-    oDate,
-    eDate,
-    now
-  );
+  const { error: insertErr } = await supabase.from('company_orders').insert({
+    order_id: orderId,
+    company_id: params.companyId,
+    milk_type: params.milkType,
+    ordered_quantity: params.orderedQuantity,
+    selling_rate: params.sellingRate,
+    order_date: oDate,
+    expected_delivery_date: eDate,
+    delivered_quantity: 0.0,
+    status: 'pending',
+    created_at: now,
+  });
 
-  recordAuditLog({
+  throwIfSupabaseError(insertErr, 'Failed creating company order');
+
+  await recordAuditLog({
     action: 'COMPANY_ORDER_CREATED',
     actorUsername: params.actorUsername,
     actorRole: params.actorRole,
@@ -361,15 +391,14 @@ export function createCompanyOrder(params: {
       companyId: params.companyId,
       orderedQuantity: params.orderedQuantity,
       sellingRate: params.sellingRate,
-      milkType: params.milkType
-    }
+      milkType: params.milkType,
+    },
   });
 
   let deliveryResult: { delivery: CompanyDelivery; invoice: CompanyInvoice } | undefined;
 
-  // Immediate dispatch if requested and batchId is provided
   if (params.dispatchImmediately && params.batchId) {
-    deliveryResult = createDeliveryAndInvoice({
+    deliveryResult = await createDeliveryAndInvoice({
       orderId,
       batchId: params.batchId,
       deliveredQuantity: params.orderedQuantity,
@@ -381,74 +410,63 @@ export function createCompanyOrder(params: {
     });
   }
 
-  const freshOrder = db.prepare('SELECT * FROM company_orders WHERE order_id = ?').get(orderId) as unknown as CompanyOrder;
+  const { data: freshOrder, error: fetchErr } = await supabase
+    .from('company_orders')
+    .select('*')
+    .eq('order_id', orderId)
+    .single();
 
+  throwIfSupabaseError(fetchErr, 'Failed fetching created order');
+
+  const typedOrder = freshOrder as CompanyOrder;
   return {
-    ...freshOrder,
-    order: freshOrder,
+    ...typedOrder,
+    order: typedOrder,
     delivery: deliveryResult?.delivery,
     invoice: deliveryResult?.invoice,
   };
 }
 
-export function listCompanyOrders(companyId?: string): (CompanyOrder & { company_name: string })[] {
-  const db = getDatabase();
-  if (companyId) {
-    return db.prepare(`
-      SELECT o.*, c.company_name 
-      FROM company_orders o
-      JOIN companies c ON o.company_id = c.company_id
-      WHERE o.company_id = ?
-      ORDER BY o.id DESC
-    `).all(companyId) as unknown as (CompanyOrder & { company_name: string })[];
-  }
-  return db.prepare(`
-    SELECT o.*, c.company_name 
-    FROM company_orders o
-    JOIN companies c ON o.company_id = c.company_id
-    ORDER BY o.id DESC
-  `).all() as unknown as (CompanyOrder & { company_name: string })[];
+function mapCompanyJoin<T>(row: any): T & { company_name: string } {
+  const { companies, ...rest } = row;
+  const companyName = Array.isArray(companies) ? companies[0]?.company_name : companies?.company_name;
+  return {
+    ...(rest as T),
+    company_name: companyName || '',
+  };
 }
 
-export function listDeliveries(companyId?: string): (CompanyDelivery & { company_name: string })[] {
-  const db = getDatabase();
-  if (companyId) {
-    return db.prepare(`
-      SELECT d.*, c.company_name
-      FROM company_deliveries d
-      JOIN companies c ON d.company_id = c.company_id
-      WHERE d.company_id = ?
-      ORDER BY d.id DESC
-    `).all(companyId) as unknown as (CompanyDelivery & { company_name: string })[];
-  }
-  return db.prepare(`
-    SELECT d.*, c.company_name
-    FROM company_deliveries d
-    JOIN companies c ON d.company_id = c.company_id
-    ORDER BY d.id DESC
-  `).all() as unknown as (CompanyDelivery & { company_name: string })[];
+export async function listCompanyOrders(companyId?: string): Promise<(CompanyOrder & { company_name: string })[]> {
+  const supabase = getSupabaseClient();
+  let query = supabase.from('company_orders').select('*, companies!inner(company_name)');
+  if (companyId) query = query.eq('company_id', companyId);
+
+  const { data, error } = await query.order('id', { ascending: false });
+  throwIfSupabaseError(error, 'Failed listing company orders');
+  return (data ?? []).map((r) => mapCompanyJoin<CompanyOrder>(r));
 }
 
-export function listInvoices(companyId?: string): (CompanyInvoice & { company_name: string })[] {
-  const db = getDatabase();
-  if (companyId) {
-    return db.prepare(`
-      SELECT i.*, c.company_name
-      FROM company_invoices i
-      JOIN companies c ON i.company_id = c.company_id
-      WHERE i.company_id = ?
-      ORDER BY i.id DESC
-    `).all(companyId) as unknown as (CompanyInvoice & { company_name: string })[];
-  }
-  return db.prepare(`
-    SELECT i.*, c.company_name
-    FROM company_invoices i
-    JOIN companies c ON i.company_id = c.company_id
-    ORDER BY i.id DESC
-  `).all() as unknown as (CompanyInvoice & { company_name: string })[];
+export async function listDeliveries(companyId?: string): Promise<(CompanyDelivery & { company_name: string })[]> {
+  const supabase = getSupabaseClient();
+  let query = supabase.from('company_deliveries').select('*, companies!inner(company_name)');
+  if (companyId) query = query.eq('company_id', companyId);
+
+  const { data, error } = await query.order('id', { ascending: false });
+  throwIfSupabaseError(error, 'Failed listing company deliveries');
+  return (data ?? []).map((r) => mapCompanyJoin<CompanyDelivery>(r));
 }
 
-export function recordCompanyReceipt(params: {
+export async function listInvoices(companyId?: string): Promise<(CompanyInvoice & { company_name: string })[]> {
+  const supabase = getSupabaseClient();
+  let query = supabase.from('company_invoices').select('*, companies!inner(company_name)');
+  if (companyId) query = query.eq('company_id', companyId);
+
+  const { data, error } = await query.order('id', { ascending: false });
+  throwIfSupabaseError(error, 'Failed listing company invoices');
+  return (data ?? []).map((r) => mapCompanyJoin<CompanyInvoice>(r));
+}
+
+export async function recordCompanyReceipt(params: {
   invoiceNumber: string;
   amount: number;
   paymentMethod: string;
@@ -457,89 +475,46 @@ export function recordCompanyReceipt(params: {
   notes?: string | null;
   actorUsername: string;
   actorRole: string;
-}): CompanyReceipt {
-  if (params.amount <= 0) {
+}): Promise<CompanyReceipt> {
+  if (typeof params.amount !== 'number' || isNaN(params.amount) || params.amount <= 0) {
     throw new Error('Receipt amount must be greater than zero.');
   }
 
-  const db = getDatabase();
-  const invoice = db.prepare('SELECT * FROM company_invoices WHERE invoice_number = ?').get(params.invoiceNumber) as unknown as CompanyInvoice | undefined;
-  if (!invoice) {
-    throw new Error(`Invoice '${params.invoiceNumber}' not found.`);
-  }
-
-  const receiptId = generateNextReceiptId();
+  const supabase = getSupabaseClient();
+  const receiptId = await generateNextReceiptId();
   const now = new Date().toISOString();
   const pDate = params.paymentDate || now.split('T')[0];
 
-  // Insert receipt
-  db.prepare(`
-    INSERT INTO company_receipts (
-      receipt_id, company_id, invoice_number, payment_date, amount,
-      payment_method, reference_number, recorded_by, notes, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    receiptId,
-    invoice.company_id,
-    params.invoiceNumber,
-    pDate,
-    params.amount,
-    params.paymentMethod,
-    params.referenceNumber || null,
-    params.actorUsername,
-    params.notes || null,
-    now
-  );
-
-  // Update invoice amount received and status
-  const newReceived = Math.round((invoice.amount_received + params.amount) * 100) / 100;
-  const newStatus = newReceived >= invoice.total_amount ? 'paid' : 'partially_paid';
-
-  db.prepare(`
-    UPDATE company_invoices SET
-      amount_received = ?,
-      status = ?
-    WHERE invoice_number = ?
-  `).run(newReceived, newStatus, params.invoiceNumber);
-
-  recordAuditLog({
-    action: 'COMPANY_RECEIPT_RECORDED',
-    actorUsername: params.actorUsername,
-    actorRole: params.actorRole,
-    targetType: 'company_receipts',
-    targetId: receiptId,
-    details: {
-      invoiceNumber: params.invoiceNumber,
-      amount: params.amount,
-      method: params.paymentMethod,
-      newReceived,
-      status: newStatus
-    }
+  const { data, error } = await supabase.rpc('record_company_receipt_atomic', {
+    p_receipt_id: receiptId,
+    p_invoice_number: params.invoiceNumber,
+    p_amount: params.amount,
+    p_payment_method: params.paymentMethod,
+    p_payment_date: pDate,
+    p_reference_number: params.referenceNumber || null,
+    p_notes: params.notes || null,
+    p_actor_username: params.actorUsername,
+    p_actor_role: params.actorRole,
   });
 
-  return db.prepare('SELECT * FROM company_receipts WHERE receipt_id = ?').get(receiptId) as unknown as CompanyReceipt;
-}
-
-export function listCompanyReceipts(companyId?: string): (CompanyReceipt & { company_name: string })[] {
-  const db = getDatabase();
-  if (companyId) {
-    return db.prepare(`
-      SELECT r.*, c.company_name
-      FROM company_receipts r
-      JOIN companies c ON r.company_id = c.company_id
-      WHERE r.company_id = ?
-      ORDER BY r.id DESC
-    `).all(companyId) as unknown as (CompanyReceipt & { company_name: string })[];
+  if (error) {
+    throw new Error(error.message);
   }
-  return db.prepare(`
-    SELECT r.*, c.company_name
-    FROM company_receipts r
-    JOIN companies c ON r.company_id = c.company_id
-    ORDER BY r.id DESC
-  `).all() as unknown as (CompanyReceipt & { company_name: string })[];
+
+  return data as CompanyReceipt;
 }
 
-export function getCompanyFinancialSummary(companyId: string): {
+export async function listCompanyReceipts(companyId?: string): Promise<(CompanyReceipt & { company_name: string })[]> {
+  const supabase = getSupabaseClient();
+  let query = supabase.from('company_receipts').select('*, companies!inner(company_name)');
+  if (companyId) query = query.eq('company_id', companyId);
+
+  const { data, error } = await query.order('id', { ascending: false });
+  throwIfSupabaseError(error, 'Failed listing company receipts');
+  return (data ?? []).map((r) => mapCompanyJoin<CompanyReceipt>(r));
+}
+
+export async function getCompanyFinancialSummary(companyId: string): Promise<{
   totalInvoiced: number;
   totalReceived: number;
   outstandingReceivables: number;
@@ -548,53 +523,74 @@ export function getCompanyFinancialSummary(companyId: string): {
   totalOrderedLitres: number;
   totalDeliveredLitres: number;
   pendingLitres: number;
-} {
-  const db = getDatabase();
+}> {
+  const supabase = getSupabaseClient();
 
-  const invoiceStats = db.prepare(`
-    SELECT 
-      COALESCE(SUM(total_amount), 0) as total_invoiced,
-      COALESCE(SUM(amount_received), 0) as total_received
-    FROM company_invoices
-    WHERE company_id = ? AND status != 'cancelled'
-  `).get(companyId) as { total_invoiced: number; total_received: number };
+  const [
+    { data: invoices, error: invErr },
+    { data: deliveries, error: delErr },
+    { data: orders, error: ordErr },
+  ] = await Promise.all([
+    supabase
+      .from('company_invoices')
+      .select('total_amount, amount_received')
+      .eq('company_id', companyId)
+      .neq('status', 'cancelled'),
+    supabase
+      .from('company_deliveries')
+      .select('delivered_quantity')
+      .eq('company_id', companyId)
+      .eq('status', 'delivered'),
+    supabase
+      .from('company_orders')
+      .select('ordered_quantity, delivered_quantity, status')
+      .eq('company_id', companyId)
+      .neq('status', 'cancelled'),
+  ]);
 
-  const deliveryStats = db.prepare(`
-    SELECT 
-      COALESCE(SUM(delivered_quantity), 0) as total_delivered
-    FROM company_deliveries
-    WHERE company_id = ? AND status = 'delivered'
-  `).get(companyId) as { total_delivered: number };
+  throwIfSupabaseError(invErr, 'Failed fetching company invoices summary');
+  throwIfSupabaseError(delErr, 'Failed fetching company deliveries summary');
+  throwIfSupabaseError(ordErr, 'Failed fetching company orders summary');
 
-  const orderStats = db.prepare(`
-    SELECT 
-      COUNT(*) as count_orders,
-      COALESCE(SUM(CASE WHEN status IN ('pending', 'partially_delivered') THEN 1 ELSE 0 END), 0) as pending_orders,
-      COALESCE(SUM(ordered_quantity), 0) as total_ordered,
-      COALESCE(SUM(delivered_quantity), 0) as delivered_from_orders,
-      COALESCE(SUM(CASE WHEN status IN ('pending', 'partially_delivered') THEN (ordered_quantity - delivered_quantity) ELSE 0 END), 0) as pending_qty
-    FROM company_orders
-    WHERE company_id = ? AND status != 'cancelled'
-  `).get(companyId) as {
-    count_orders: number;
-    pending_orders: number;
-    total_ordered: number;
-    delivered_from_orders: number;
-    pending_qty: number;
-  };
+  let totalInvoicedRaw = 0;
+  let totalReceivedRaw = 0;
+  for (const inv of invoices ?? []) {
+    totalInvoicedRaw += Number(inv.total_amount || 0);
+    totalReceivedRaw += Number(inv.amount_received || 0);
+  }
 
-  const totalInvoiced = Math.round(invoiceStats.total_invoiced * 100) / 100;
-  const totalReceived = Math.round(invoiceStats.total_received * 100) / 100;
+  let totalDeliveredRaw = 0;
+  for (const d of deliveries ?? []) {
+    totalDeliveredRaw += Number(d.delivered_quantity || 0);
+  }
+
+  let pendingOrders = 0;
+  let totalOrderedRaw = 0;
+  let deliveredFromOrdersRaw = 0;
+  let pendingQtyRaw = 0;
+  for (const o of orders ?? []) {
+    const ordQty = Number(o.ordered_quantity || 0);
+    const delQty = Number(o.delivered_quantity || 0);
+    totalOrderedRaw += ordQty;
+    deliveredFromOrdersRaw += delQty;
+    if (o.status === 'pending' || o.status === 'partially_delivered') {
+      pendingOrders += 1;
+      pendingQtyRaw += Math.max(0, ordQty - delQty);
+    }
+  }
+
+  const totalInvoiced = Math.round(totalInvoicedRaw * 100) / 100;
+  const totalReceived = Math.round(totalReceivedRaw * 100) / 100;
   const outstanding = Math.max(0, Math.round((totalInvoiced - totalReceived) * 100) / 100);
 
   return {
     totalInvoiced,
     totalReceived,
     outstandingReceivables: outstanding,
-    totalOrdersCount: orderStats.count_orders,
-    pendingOrdersCount: orderStats.pending_orders,
-    totalOrderedLitres: Math.round(orderStats.total_ordered * 100) / 100,
-    totalDeliveredLitres: Math.round((deliveryStats.total_delivered || orderStats.delivered_from_orders) * 100) / 100,
-    pendingLitres: Math.round(orderStats.pending_qty * 100) / 100,
+    totalOrdersCount: (orders ?? []).length,
+    pendingOrdersCount: pendingOrders,
+    totalOrderedLitres: Math.round(totalOrderedRaw * 100) / 100,
+    totalDeliveredLitres: Math.round((totalDeliveredRaw || deliveredFromOrdersRaw) * 100) / 100,
+    pendingLitres: Math.round(pendingQtyRaw * 100) / 100,
   };
 }

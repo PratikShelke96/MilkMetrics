@@ -1,13 +1,23 @@
-import { getDatabase } from '../db.js';
+import { getSupabaseClient, throwIfSupabaseError } from '../supabase.js';
 import type { FarmerPayment } from '../types.js';
 import { getFarmerFinancialSummary } from './farmerService.js';
 import { recordAuditLog } from './auditService.js';
 
-export function generateNextPaymentId(): string {
-  const db = getDatabase();
+export async function generateNextPaymentId(): Promise<string> {
+  const supabase = getSupabaseClient();
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const prefix = `PAY-${dateStr}-`;
-  const row = db.prepare(`SELECT payment_id FROM farmer_payments WHERE payment_id LIKE ? ORDER BY id DESC LIMIT 1`).get(`${prefix}%`) as { payment_id: string } | undefined;
+
+  const { data: row, error } = await supabase
+    .from('farmer_payments')
+    .select('payment_id')
+    .like('payment_id', `${prefix}%`)
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  throwIfSupabaseError(error, 'Failed generating next payment ID');
+
   if (!row || !row.payment_id) {
     return `${prefix}0001`;
   }
@@ -16,48 +26,50 @@ export function generateNextPaymentId(): string {
   return `${prefix}${String(seq).padStart(4, '0')}`;
 }
 
-export function listFarmerPayments(filters: {
+export async function listFarmerPayments(filters: {
   farmerId?: string;
   status?: string;
   startDate?: string;
   endDate?: string;
   limit?: number;
-} = {}): (FarmerPayment & { farmer_name: string })[] {
-  const db = getDatabase();
-  const conditions: string[] = [];
-  const params: any[] = [];
+} = {}): Promise<(FarmerPayment & { farmer_name: string })[]> {
+  const supabase = getSupabaseClient();
+  let query = supabase
+    .from('farmer_payments')
+    .select('*, farmers!inner(full_name)');
 
   if (filters.farmerId) {
-    conditions.push('p.farmer_id = ?');
-    params.push(filters.farmerId);
+    query = query.eq('farmer_id', filters.farmerId);
   }
   if (filters.status) {
-    conditions.push('p.status = ?');
-    params.push(filters.status);
+    query = query.eq('status', filters.status);
   }
   if (filters.startDate) {
-    conditions.push('p.payment_date >= ?');
-    params.push(filters.startDate);
+    query = query.gte('payment_date', filters.startDate);
   }
   if (filters.endDate) {
-    conditions.push('p.payment_date <= ?');
-    params.push(filters.endDate);
+    query = query.lte('payment_date', filters.endDate);
   }
 
-  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const limit = filters.limit || 50;
+  const { data: rows, error } = await query
+    .order('payment_date', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(limit);
 
-  return db.prepare(`
-    SELECT p.*, f.full_name as farmer_name
-    FROM farmer_payments p
-    JOIN farmers f ON p.farmer_id = f.farmer_id
-    ${whereClause}
-    ORDER BY p.payment_date DESC, p.id DESC
-    LIMIT ?
-  `).all(...params, limit) as unknown as (FarmerPayment & { farmer_name: string })[];
+  throwIfSupabaseError(error, 'Failed listing farmer payments');
+
+  return (rows ?? []).map((row: any) => {
+    const { farmers, ...payment } = row;
+    const farmerName = Array.isArray(farmers) ? farmers[0]?.full_name : farmers?.full_name;
+    return {
+      ...(payment as FarmerPayment),
+      farmer_name: farmerName || '',
+    };
+  });
 }
 
-export function createFarmerPayment(params: {
+export async function createFarmerPayment(params: {
   farmerId: string;
   amount: number;
   paymentMethod: 'Cash' | 'Bank Transfer' | 'UPI';
@@ -67,50 +79,53 @@ export function createFarmerPayment(params: {
   notes?: string | null;
   actorUsername: string;
   actorRole: string;
-}): FarmerPayment & { farmer_name: string } {
-  if (typeof params.amount !== 'number' || params.amount <= 0) {
+}): Promise<FarmerPayment & { farmer_name: string }> {
+  if (typeof params.amount !== 'number' || isNaN(params.amount) || params.amount <= 0) {
     throw new Error('Payment amount must be greater than zero.');
   }
 
-  const db = getDatabase();
-  const farmer = db.prepare('SELECT * FROM farmers WHERE farmer_id = ?').get(params.farmerId) as { farmer_id: string; full_name: string } | undefined;
+  const supabase = getSupabaseClient();
+  const { data: farmer, error: farmerErr } = await supabase
+    .from('farmers')
+    .select('farmer_id, full_name')
+    .eq('farmer_id', params.farmerId)
+    .maybeSingle();
+
+  throwIfSupabaseError(farmerErr, 'Failed checking farmer');
   if (!farmer) {
     throw new Error(`Farmer '${params.farmerId}' not found.`);
   }
 
-  // Calculate current outstanding balance
-  const summary = getFarmerFinancialSummary(params.farmerId);
-
-  // Allow payment up to outstanding balance plus small tolerance for rounding or recorded advances
+  const summary = await getFarmerFinancialSummary(params.farmerId);
   if (params.amount > summary.outstandingBalance && summary.outstandingBalance > 0) {
-    // Flag advance notice if amount exceeds balance
     console.warn(`Payment ₹${params.amount} exceeds outstanding balance ₹${summary.outstandingBalance}. Advance payment recorded.`);
   }
 
-  const paymentId = generateNextPaymentId();
+  const paymentId = await generateNextPaymentId();
   const now = new Date().toISOString();
   const pDate = params.paymentDate || now.split('T')[0];
   const pStatus = params.status || 'completed';
 
-  db.prepare(`
-    INSERT INTO farmer_payments (
-      payment_id, farmer_id, payment_date, amount, payment_method,
-      transaction_reference, status, recorded_by, notes, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    paymentId,
-    params.farmerId,
-    pDate,
-    params.amount,
-    params.paymentMethod,
-    params.transactionReference || null,
-    pStatus,
-    params.actorUsername,
-    params.notes || null,
-    now
-  );
+  const { data: inserted, error: insertErr } = await supabase
+    .from('farmer_payments')
+    .insert({
+      payment_id: paymentId,
+      farmer_id: params.farmerId,
+      payment_date: pDate,
+      amount: params.amount,
+      payment_method: params.paymentMethod,
+      transaction_reference: params.transactionReference || null,
+      status: pStatus,
+      recorded_by: params.actorUsername,
+      notes: params.notes || null,
+      created_at: now,
+    })
+    .select('*')
+    .single();
 
-  recordAuditLog({
+  throwIfSupabaseError(insertErr, 'Failed recording farmer payment');
+
+  await recordAuditLog({
     action: 'FARMER_PAYMENT_RECORDED',
     actorUsername: params.actorUsername,
     actorRole: params.actorRole,
@@ -121,76 +136,56 @@ export function createFarmerPayment(params: {
       amount: params.amount,
       method: params.paymentMethod,
       status: pStatus,
-      reference: params.transactionReference
-    }
+      reference: params.transactionReference,
+    },
   });
 
   return {
-    id: 0,
-    payment_id: paymentId,
-    farmer_id: params.farmerId,
-    payment_date: pDate,
-    amount: params.amount,
-    payment_method: params.paymentMethod,
-    transaction_reference: params.transactionReference || null,
-    status: pStatus,
-    recorded_by: params.actorUsername,
-    notes: params.notes || null,
-    created_at: now,
+    ...(inserted as FarmerPayment),
     farmer_name: farmer.full_name,
   };
 }
 
-export function getFarmerStatement(farmerId: string, startDate?: string, endDate?: string) {
-  const db = getDatabase();
-  const farmer = db.prepare('SELECT * FROM farmers WHERE farmer_id = ?').get(farmerId) as { farmer_id: string; full_name: string; village: string } | undefined;
+export async function getFarmerStatement(farmerId: string, startDate?: string, endDate?: string) {
+  const supabase = getSupabaseClient();
+  const { data: farmer, error: farmerErr } = await supabase
+    .from('farmers')
+    .select('*')
+    .eq('farmer_id', farmerId)
+    .maybeSingle();
+
+  throwIfSupabaseError(farmerErr, 'Failed fetching farmer for statement');
   if (!farmer) {
     throw new Error(`Farmer '${farmerId}' not found.`);
   }
 
-  const colConditions = ['farmer_id = ?'];
-  const colParams: any[] = [farmerId];
-  if (startDate) {
-    colConditions.push('collection_date >= ?');
-    colParams.push(startDate);
-  }
-  if (endDate) {
-    colConditions.push('collection_date <= ?');
-    colParams.push(endDate);
-  }
+  let colQuery = supabase.from('collections').select('*').eq('farmer_id', farmerId);
+  if (startDate) colQuery = colQuery.gte('collection_date', startDate);
+  if (endDate) colQuery = colQuery.lte('collection_date', endDate);
+  colQuery = colQuery.order('collection_date', { ascending: true }).order('id', { ascending: true });
 
-  const collections = db.prepare(`
-    SELECT * FROM collections
-    WHERE ${colConditions.join(' AND ')}
-    ORDER BY collection_date ASC, id ASC
-  `).all(...colParams);
+  let payQuery = supabase
+    .from('farmer_payments')
+    .select('*')
+    .eq('farmer_id', farmerId)
+    .eq('status', 'completed');
+  if (startDate) payQuery = payQuery.gte('payment_date', startDate);
+  if (endDate) payQuery = payQuery.lte('payment_date', endDate);
+  payQuery = payQuery.order('payment_date', { ascending: true }).order('id', { ascending: true });
 
-  const payConditions = ['farmer_id = ?', "status = 'completed'"];
-  const payParams: any[] = [farmerId];
-  if (startDate) {
-    payConditions.push('payment_date >= ?');
-    payParams.push(startDate);
-  }
-  if (endDate) {
-    payConditions.push('payment_date <= ?');
-    payParams.push(endDate);
-  }
+  const [{ data: collections, error: colErr }, { data: payments, error: payErr }, summary] =
+    await Promise.all([colQuery, payQuery, getFarmerFinancialSummary(farmerId)]);
 
-  const payments = db.prepare(`
-    SELECT * FROM farmer_payments
-    WHERE ${payConditions.join(' AND ')}
-    ORDER BY payment_date ASC, id ASC
-  `).all(...payParams);
-
-  const summary = getFarmerFinancialSummary(farmerId);
+  throwIfSupabaseError(colErr, 'Failed fetching statement collections');
+  throwIfSupabaseError(payErr, 'Failed fetching statement payments');
 
   return {
     farmer,
     startDate: startDate || 'All Time',
     endDate: endDate || 'Present',
     generatedAt: new Date().toISOString(),
-    collections,
-    payments,
+    collections: collections ?? [],
+    payments: payments ?? [],
     summary,
   };
 }
