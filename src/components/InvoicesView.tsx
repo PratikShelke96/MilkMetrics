@@ -434,7 +434,7 @@ export const InvoicesView: React.FC = () => {
 
               {/* Totals */}
               <div className="flex justify-end">
-                <div className="w-64 space-y-2 text-xs">
+                <div className="w-full sm:w-64 space-y-2 text-xs">
                   <div className="flex justify-between text-slate-600">
                     <span>Subtotal:</span>
                     <span className="font-mono">₹{selectedInvoice.subtotal.toLocaleString()}</span>

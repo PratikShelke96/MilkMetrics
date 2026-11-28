@@ -417,7 +417,7 @@ export const FarmersView: React.FC = () => {
 
             <div className="p-6 overflow-y-auto space-y-6 text-xs">
               {/* Financial Snapshot */}
-              <div className="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div>
                   <p className="text-slate-500 text-[10px] uppercase font-bold">Total Earnings</p>
                   <p className="text-base font-extrabold text-slate-900 mt-0.5">
@@ -439,7 +439,7 @@ export const FarmersView: React.FC = () => {
               </div>
 
               {/* Farmer Info */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <p className="font-bold text-slate-500 uppercase text-[10px]">Mobile Number</p>
                   <p className="font-mono text-slate-900 mt-0.5">{selectedFarmer.mobile_number}</p>
@@ -520,7 +520,7 @@ export const FarmersView: React.FC = () => {
               </div>
 
               {/* Balance Summary Box */}
-              <div className="grid grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
                 <div>
                   <p className="text-slate-500 uppercase font-bold text-[10px]">Total Accepted Milk</p>
                   <p className="text-base font-extrabold text-slate-900 mt-0.5">
