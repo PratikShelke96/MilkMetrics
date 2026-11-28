@@ -1,6 +1,6 @@
-# MilkMetrics — Milk Procurement & Dairy Distribution Platform
+# Dhaara — Milk Procurement & Dairy Distribution Platform
 
-MilkMetrics is a full-stack milk procurement, quality testing, cold-storage inventory, farmer payment settlement, and commercial dairy distribution management system.
+Dhaara is a full-stack milk procurement, quality testing, cold-storage inventory, farmer payment settlement, and commercial dairy distribution management system.
 
 ---
 
@@ -72,4 +72,3 @@ The database initializes with the following default credentials for verification
 | **Farmer (Supplier)** | `farmer1` | `Farmer@123` | Ramesh Tukaram Shinde (`FMR-00001`) |
 
 *Note: The sign-in modal features 1-click quick credentials autofill for instant testing across all three roles.*
-# MilkMetrics

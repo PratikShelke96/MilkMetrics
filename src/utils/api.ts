@@ -7,13 +7,14 @@ export class ApiError extends Error {
 }
 
 export function getAuthToken(): string | null {
-  return localStorage.getItem('milkmetrics_token');
+  return localStorage.getItem('dhaara_token');
 }
 
 export function setAuthToken(token: string | null): void {
   if (token) {
-    localStorage.setItem('milkmetrics_token', token);
+    localStorage.setItem('dhaara_token', token);
   } else {
+    localStorage.removeItem('dhaara_token');
     localStorage.removeItem('milkmetrics_token');
   }
 }

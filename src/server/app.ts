@@ -31,7 +31,7 @@ export function createApiApp() {
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
-      service: 'MilkMetrics',
+      service: 'Dhaara',
       db_mode: 'supabase',
       supabase_configured: isSupabaseConfigured(),
       timestamp: new Date().toISOString(),

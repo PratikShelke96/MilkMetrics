@@ -75,7 +75,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
           </h1>
 
           <p className="max-w-4xl mx-auto text-lg sm:text-xl text-emerald-100/90 mb-10 leading-relaxed">
-            MilkMetrics bridges local dairy farmers and commercial buyers with real-time intake recording, calibrated quality testing, strict rate snapshotting, batch inventory, and verifiable payouts.
+            Dhaara bridges local dairy farmers and commercial buyers with real-time intake recording, calibrated quality testing, strict rate snapshotting, batch inventory, and verifiable payouts.
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -276,7 +276,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
               </div>
               <div className="flex items-center space-x-3 text-slate-700">
                 <Mail className="w-5 h-5 text-emerald-600 shrink-0" />
-                <span className="text-sm">operations@milkmetrics.in</span>
+                <span className="text-sm">operations@dhaara.in</span>
               </div>
             </div>
 
@@ -387,11 +387,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
         <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center space-x-2">
             <Milk className="w-5 h-5 text-emerald-400" />
-            <span className="text-white font-bold text-base tracking-tight">MilkMetrics</span>
+            <span className="text-white font-bold text-base tracking-tight">Dhaara</span>
             <span className="text-slate-500">• Dairy Management Platform</span>
           </div>
           <p className="text-slate-500 text-center">
-            Standard baseline rate: ₹80.00/L. Sourced and managed via MilkMetrics Center Pune-01.
+            Standard baseline rate: ₹80.00/L. Sourced and managed via Dhaara Center Pune-01.
           </p>
           <div className="flex space-x-4">
             <button onClick={onOpenLogin} className="hover:text-emerald-400 underline">

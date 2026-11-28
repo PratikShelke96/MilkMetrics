@@ -382,7 +382,7 @@ export const InvoicesView: React.FC = () => {
               {/* Invoice Header */}
               <div className="border-b border-slate-200 pb-6 flex justify-between items-start">
                 <div>
-                  <h3 className="text-xl font-black text-slate-900 tracking-tight">MilkMetrics Dairy Operations</h3>
+                  <h3 className="text-xl font-black text-slate-900 tracking-tight">Dhaara Dairy Operations</h3>
                   <p className="text-slate-500 mt-1">Raw Milk Bulk Procurement & Distribution</p>
                   <p className="text-slate-500">Center Code: CC-PUNE-01 • Shirwal Facility</p>
                   <p className="text-slate-500">GSTIN: 27AABCM9988D1Z8</p>
@@ -463,7 +463,7 @@ export const InvoicesView: React.FC = () => {
                 <div>
                   <p className="font-bold text-slate-700">Bank Settlement Details:</p>
                   <p>Bank: State Bank of India • A/C: 9821000129381 • IFSC: SBIN0001234</p>
-                  <p>Authorized Signatory: MilkMetrics Center Manager</p>
+                  <p>Authorized Signatory: Dhaara Center Manager</p>
                 </div>
                 <div className="text-right">
                   <p className="font-mono text-[10px] text-slate-400">Computer Generated Tax Invoice</p>

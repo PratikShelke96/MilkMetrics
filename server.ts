@@ -40,11 +40,11 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`MilkMetrics Server running on http://0.0.0.0:${PORT}`);
+    console.log(`Dhaara Server running on http://0.0.0.0:${PORT}`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start MilkMetrics server:', err);
+  console.error('Failed to start Dhaara server:', err);
   process.exit(1);
 });

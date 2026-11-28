@@ -81,7 +81,7 @@ export default function App() {
         ) : !user ? (
           <div className="max-w-md mx-auto my-20 p-8 bg-white rounded-2xl border border-slate-200 shadow-sm text-center">
             <h2 className="text-xl font-bold text-slate-900 mb-2">Authentication Required</h2>
-            <p className="text-xs text-slate-500 mb-6">Please sign in to access the MilkMetrics operations portal.</p>
+            <p className="text-xs text-slate-500 mb-6">Please sign in to access the Dhaara operations portal.</p>
             <button
               onClick={() => setShowAuthModal(true)}
               className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm transition-colors cursor-pointer"

@@ -86,7 +86,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
         <div className="px-6 pt-6 pb-4 flex items-center justify-between border-b border-slate-100">
           <div>
             <h2 className="text-xl font-bold text-slate-900">
-              {isSetupMode ? 'Initial Admin Setup' : 'Sign In to MilkMetrics'}
+              {isSetupMode ? 'Initial Admin Setup' : 'Sign In to Dhaara'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {isSetupMode

@@ -508,7 +508,7 @@ export const FarmersView: React.FC = () => {
               {/* Statement Header */}
               <div className="border-b border-slate-200 pb-4 flex justify-between items-start">
                 <div>
-                  <h3 className="text-lg font-black text-slate-900 tracking-tight">MilkMetrics Dairy Operations</h3>
+                  <h3 className="text-lg font-black text-slate-900 tracking-tight">Dhaara Dairy Operations</h3>
                   <p className="text-slate-500">Center: CC-PUNE-01 • Shirwal Center</p>
                   <p className="text-slate-500">Statement Period: {statementData.startDate} to {statementData.endDate}</p>
                 </div>

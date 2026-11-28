@@ -34,8 +34,8 @@ apiRouter.get('/auth/session', async (req: AuthenticatedRequest, res: Response) 
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       token = authHeader.substring(7);
-    } else if (req.cookies && req.cookies.milkmetrics_session) {
-      token = req.cookies.milkmetrics_session;
+    } else if (req.cookies && (req.cookies.dhaara_session || req.cookies.milkmetrics_session)) {
+      token = req.cookies.dhaara_session || req.cookies.milkmetrics_session;
     }
 
     if (!token) {
@@ -106,7 +106,7 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
     const typedUser = user as User;
     const token = createSessionToken(typedUser);
 
-    res.cookie('milkmetrics_session', token, {
+    res.cookie('dhaara_session', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
@@ -140,6 +140,7 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
 });
 
 apiRouter.post('/auth/logout', async (req: AuthenticatedRequest, res: Response) => {
+  res.clearCookie('dhaara_session');
   res.clearCookie('milkmetrics_session');
   if (req.user) {
     await recordAuditLog({
@@ -266,7 +267,7 @@ apiRouter.post('/public/enquiry', async (req: Request, res: Response) => {
 
     throwIfSupabaseError(error, 'Failed submitting enquiry');
 
-    res.json({ message: 'Thank you for contacting MilkMetrics. Our operations team will reach out shortly.' });
+    res.json({ message: 'Thank you for contacting Dhaara. Our operations team will reach out shortly.' });
   } catch (err: unknown) {
     res.status(400).json({ error: (err as Error).message });
   }

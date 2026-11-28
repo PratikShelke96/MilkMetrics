@@ -3,7 +3,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { getSupabaseClient } from './supabase.js';
 import type { User, UserRole } from './types.js';
 
-const SECRET_KEY = process.env.SECRET_KEY || 'milkmetrics-super-secure-jwt-key-2026';
+const SECRET_KEY = process.env.SECRET_KEY || 'dhaara-super-secure-jwt-key-2026';
 
 // Password hashing using scrypt
 export function hashPassword(password: string): string {
@@ -84,8 +84,8 @@ export async function authenticateToken(
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     token = authHeader.substring(7);
-  } else if (req.cookies && req.cookies.milkmetrics_session) {
-    token = req.cookies.milkmetrics_session;
+  } else if (req.cookies && (req.cookies.dhaara_session || req.cookies.milkmetrics_session)) {
+    token = req.cookies.dhaara_session || req.cookies.milkmetrics_session;
   }
 
   if (!token) {

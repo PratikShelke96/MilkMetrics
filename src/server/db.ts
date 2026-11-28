@@ -327,13 +327,13 @@ function seedInitialData(db: DatabaseSync): void {
   if (settingsCount === 0) {
     const now = new Date().toISOString();
     const insertSetting = db.prepare('INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)');
-    insertSetting.run('business_name', 'MilkMetrics Dairy Operations', now);
+    insertSetting.run('business_name', 'Dhaara Dairy Operations', now);
     insertSetting.run('default_rate', '80.00', now);
     insertSetting.run('timezone', 'Asia/Kolkata', now);
     insertSetting.run('currency_symbol', '₹', now);
     insertSetting.run('center_code', 'CC-PUNE-01', now);
     insertSetting.run('contact_phone', '+91 98220 12345', now);
-    insertSetting.run('contact_email', 'operations@milkmetrics.in', now);
+    insertSetting.run('contact_email', 'operations@dhaara.in', now);
   }
 
   // Seed sample real farmers and baseline data if farmers table is empty

@@ -54,7 +54,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
             <div>
               <span className="text-xl font-extrabold tracking-tight text-slate-900">
-                Milk<span className="text-emerald-600">Metrics</span>
+                Dhaara
               </span>
               <span className="hidden 2xl:inline-block ml-2 text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
                 Dairy Operations

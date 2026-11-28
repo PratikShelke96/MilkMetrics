@@ -113,13 +113,13 @@ export async function ensureSupabaseSeeded(): Promise<void> {
 
     if ((settingsCount ?? 0) === 0) {
       const { error } = await supabase.from('system_settings').insert([
-        { key: 'business_name', value: 'MilkMetrics Dairy Operations', updated_at: now },
+        { key: 'business_name', value: 'Dhaara Dairy Operations', updated_at: now },
         { key: 'default_rate', value: '80.00', updated_at: now },
         { key: 'timezone', value: 'Asia/Kolkata', updated_at: now },
         { key: 'currency_symbol', value: '₹', updated_at: now },
         { key: 'center_code', value: 'CC-PUNE-01', updated_at: now },
         { key: 'contact_phone', value: '+91 98220 12345', updated_at: now },
-        { key: 'contact_email', value: 'operations@milkmetrics.in', updated_at: now },
+        { key: 'contact_email', value: 'operations@dhaara.in', updated_at: now },
       ]);
       throwIfSupabaseError(error, 'Failed seeding system_settings');
     }
