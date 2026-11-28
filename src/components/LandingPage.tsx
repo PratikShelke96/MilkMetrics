@@ -74,7 +74,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
             <span className="text-emerald-400">Transparent Dairy Operations.</span>
           </h1>
 
-          <p className="max-w-2xl mx-auto text-lg sm:text-xl text-emerald-100/90 mb-10 leading-relaxed">
+          <p className="max-w-4xl mx-auto text-lg sm:text-xl text-emerald-100/90 mb-10 leading-relaxed">
             MilkMetrics bridges local dairy farmers and commercial buyers with real-time intake recording, calibrated quality testing, strict rate snapshotting, batch inventory, and verifiable payouts.
           </p>
 
@@ -105,7 +105,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
           </div>
 
           {/* Quick Stats Banner */}
-          <div className="mt-16 grid grid-cols-2 md:grid-cols-4 gap-4 w-full max-w-6xl mx-auto text-left">
+          <div className="mt-16 grid grid-cols-2 md:grid-cols-4 gap-4 w-full text-left">
             <div className="bg-white/10 backdrop-blur-md border border-white/10 rounded-2xl p-4">
               <p className="text-xs font-medium text-emerald-200">Registered Farmers</p>
               <p className="text-2xl font-extrabold text-white mt-1">{stats.registeredFarmers}</p>
@@ -132,7 +132,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
 
       {/* How It Works Section */}
       <section id="how-it-works" className="py-20 w-full px-4 sm:px-6 lg:px-10 xl:px-12">
-        <div className="text-center max-w-3xl mx-auto mb-16">
+        <div className="text-center max-w-5xl mx-auto mb-16">
           <span className="text-xs font-bold text-emerald-600 uppercase tracking-widest bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
             End-To-End Workflow
           </span>
@@ -221,7 +221,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
             <h3 className="text-xl font-bold text-slate-900 mt-1">Supplying Regional Dairy Processors</h3>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-5xl mx-auto">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full">
             <div className="flex items-center space-x-4 p-5 rounded-2xl border border-slate-200 bg-slate-50/50">
               <div className="w-12 h-12 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold text-lg shrink-0">
                 <Building2 className="w-6 h-6" />
