@@ -90,11 +90,11 @@ export default function App() {
             </button>
           </div>
         ) : user.role === 'farmer' ? (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-6 sm:py-8">
             <FarmerPortal user={user} />
           </div>
         ) : (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-6 sm:py-8">
             {activeTab === 'dashboard' && <DashboardView onNavigate={(tab) => setActiveTab(tab)} />}
             {activeTab === 'collections' && <CollectionsView />}
             {activeTab === 'farmers' && <FarmersView />}

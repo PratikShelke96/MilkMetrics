@@ -61,9 +61,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-slate-800">
       {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-emerald-900 via-emerald-800 to-slate-900 text-white pt-20 pb-24 px-4 sm:px-6 lg:px-8">
+      <section className="relative overflow-hidden bg-gradient-to-b from-emerald-900 via-emerald-800 to-slate-900 text-white pt-20 pb-24 px-4 sm:px-6 lg:px-10 xl:px-12">
         <div className="absolute inset-0 bg-[radial-gradient(#10b981_1px,transparent_1px)] [background-size:24px_24px] opacity-15"></div>
-        <div className="relative max-w-5xl mx-auto text-center">
+        <div className="relative w-full text-center">
           <div className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-semibold uppercase tracking-wider mb-6">
             <Sparkles className="w-4 h-4 text-emerald-400" />
             <span>Digital Milk Procurement & Intermediary Distribution</span>
@@ -105,7 +105,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
           </div>
 
           {/* Quick Stats Banner */}
-          <div className="mt-16 grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl mx-auto text-left">
+          <div className="mt-16 grid grid-cols-2 md:grid-cols-4 gap-4 w-full max-w-6xl mx-auto text-left">
             <div className="bg-white/10 backdrop-blur-md border border-white/10 rounded-2xl p-4">
               <p className="text-xs font-medium text-emerald-200">Registered Farmers</p>
               <p className="text-2xl font-extrabold text-white mt-1">{stats.registeredFarmers}</p>
@@ -131,7 +131,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
       </section>
 
       {/* How It Works Section */}
-      <section id="how-it-works" className="py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section id="how-it-works" className="py-20 w-full px-4 sm:px-6 lg:px-10 xl:px-12">
         <div className="text-center max-w-3xl mx-auto mb-16">
           <span className="text-xs font-bold text-emerald-600 uppercase tracking-widest bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
             End-To-End Workflow
@@ -215,13 +215,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
 
       {/* Verified Partner Companies Section */}
       <section className="py-16 bg-white border-y border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12">
           <div className="text-center mb-10">
             <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Verified Dairy Procurement Partners</p>
             <h3 className="text-xl font-bold text-slate-900 mt-1">Supplying Regional Dairy Processors</h3>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-5xl mx-auto">
             <div className="flex items-center space-x-4 p-5 rounded-2xl border border-slate-200 bg-slate-50/50">
               <div className="w-12 h-12 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold text-lg shrink-0">
                 <Building2 className="w-6 h-6" />
@@ -252,7 +252,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
       </section>
 
       {/* Enquiry Form & Contact Section */}
-      <section className="py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section className="py-20 w-full px-4 sm:px-6 lg:px-10 xl:px-12">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
           <div>
             <span className="text-xs font-bold text-emerald-600 uppercase tracking-widest bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
@@ -384,7 +384,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onEnterAp
 
       {/* Footer */}
       <footer className="mt-auto bg-slate-900 text-slate-400 py-12 border-t border-slate-800 text-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center space-x-2">
             <Milk className="w-5 h-5 text-emerald-400" />
             <span className="text-white font-bold text-base tracking-tight">MilkMetrics</span>
