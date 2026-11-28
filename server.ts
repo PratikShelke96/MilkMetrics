@@ -1,36 +1,15 @@
 import express from 'express';
-import cookieParser from 'cookie-parser';
 import path from 'node:path';
 import dotenv from 'dotenv';
-import { apiRouter } from './src/server/routes/api.js';
+import { createApiApp } from './src/server/app.js';
 import { ensureSupabaseSeeded, isSupabaseConfigured } from './src/server/supabase.js';
 
 dotenv.config();
 
-const app = express();
+const app = createApiApp();
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
 
-// Middleware
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
-app.use(cookieParser());
-
-// Healthcheck endpoint
-app.get('/api/health', (_req, res) => {
-  res.json({
-    status: 'ok',
-    service: 'MilkMetrics',
-    db_mode: 'supabase',
-    supabase_configured: isSupabaseConfigured(),
-    timestamp: new Date().toISOString(),
-  });
-});
-
-// Mount API router
-app.use('/api', apiRouter);
-
-// Vite middleware or static serving
 async function startServer() {
   if (isSupabaseConfigured()) {
     try {
