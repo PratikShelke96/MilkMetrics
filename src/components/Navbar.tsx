@@ -64,7 +64,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Desktop Navigation for Authenticated User */}
           {user && !isLandingPage && (
-            <nav className="hidden xl:flex items-center justify-center space-x-1 min-w-0 flex-1 overflow-x-auto">
+            <nav className="hidden min-[1400px]:flex items-center justify-center space-x-1 min-w-0 flex-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
@@ -146,7 +146,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {user && !isLandingPage && (
               <button
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="xl:hidden p-2 text-slate-600 hover:text-slate-900 rounded-lg"
+                className="min-[1400px]:hidden p-2 text-slate-600 hover:text-slate-900 rounded-lg"
               >
                 {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
               </button>
@@ -156,7 +156,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Mobile / Tablet Navigation Drawer */}
         {mobileMenuOpen && user && !isLandingPage && (
-          <div className="xl:hidden py-3 border-t border-slate-200 space-y-1">
+          <div className="min-[1400px]:hidden py-3 border-t border-slate-200 space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;

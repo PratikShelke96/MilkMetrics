@@ -904,8 +904,8 @@ export const CompaniesView: React.FC = () => {
       {/* Register Company Modal */}
       {showCompanyModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-6 py-4 flex items-center justify-between border-b border-slate-100">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="px-6 py-4 flex items-center justify-between border-b border-slate-100 shrink-0">
               <h2 className="text-base font-bold text-slate-900">Register Dairy Company Buyer</h2>
               <button onClick={() => setShowCompanyModal(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
@@ -913,13 +913,13 @@ export const CompaniesView: React.FC = () => {
             </div>
 
             {modalError && (
-              <div className="mx-6 mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center space-x-2">
+              <div className="mx-6 mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center space-x-2 shrink-0">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{modalError}</span>
               </div>
             )}
 
-            <form onSubmit={handleRegisterCompany} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleRegisterCompany} className="p-6 space-y-4 text-xs overflow-y-auto">
               <div>
                 <label className="block font-bold text-slate-700 uppercase tracking-wider mb-1">Company Legal Name *</label>
                 <input
@@ -1047,8 +1047,8 @@ export const CompaniesView: React.FC = () => {
       {/* Create Order Modal */}
       {showOrderModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-6 py-4 flex items-center justify-between border-b border-slate-100 bg-slate-50">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="px-6 py-4 flex items-center justify-between border-b border-slate-100 bg-slate-50 shrink-0">
               <div>
                 <h2 className="text-base font-bold text-slate-900">Create Bulk Milk Supply Order</h2>
                 <p className="text-[11px] text-slate-500">Commercial supply contract with optional instant cold storage deduction.</p>
@@ -1059,13 +1059,13 @@ export const CompaniesView: React.FC = () => {
             </div>
 
             {modalError && (
-              <div className="mx-6 mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center space-x-2">
+              <div className="mx-6 mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center space-x-2 shrink-0">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{modalError}</span>
               </div>
             )}
 
-            <form onSubmit={handleCreateOrder} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleCreateOrder} className="p-6 space-y-4 text-xs overflow-y-auto">
               <div>
                 <label className="block font-bold text-slate-700 uppercase tracking-wider mb-1">Target Dairy Company Buyer *</label>
                 <select
@@ -1247,8 +1247,8 @@ export const CompaniesView: React.FC = () => {
       {/* Dispatch / Delivery Modal */}
       {showDispatchModal && dispatchOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-6 py-4 flex items-center justify-between border-b border-slate-100 bg-slate-50">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="px-6 py-4 flex items-center justify-between border-b border-slate-100 bg-slate-50 shrink-0">
               <div>
                 <h2 className="text-base font-bold text-slate-900">Dispatch Milk from Cold Storage</h2>
                 <p className="text-[11px] text-slate-500">Atomically deducts silo stock, logs outward dispatch, and issues invoice.</p>
@@ -1259,13 +1259,13 @@ export const CompaniesView: React.FC = () => {
             </div>
 
             {modalError && (
-              <div className="mx-6 mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center space-x-2">
+              <div className="mx-6 mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center space-x-2 shrink-0">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{modalError}</span>
               </div>
             )}
 
-            <form onSubmit={handleDispatchDelivery} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleDispatchDelivery} className="p-6 space-y-4 text-xs overflow-y-auto">
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
                 <p className="font-mono font-bold text-blue-800">{dispatchOrder.order_id}</p>
                 <p className="font-bold text-slate-900">Buyer: {dispatchOrder.company_name || dispatchOrder.company_id}</p>
